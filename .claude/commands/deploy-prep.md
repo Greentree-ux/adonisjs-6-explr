@@ -2,7 +2,7 @@
 description: Resume the dockerisation / deployment-readiness sequence for this app
 ---
 
-# Deployment prep — 33 tasks in 8 phases
+# Deployment prep — 39 tasks in 9 phases
 
 Full rationale, per-task "done when" criteria and the risk notes live in the artifact:
 **https://claude.ai/code/artifact/66deae2b-3f75-4361-893e-2ebd0469aa27**
@@ -27,8 +27,12 @@ Phase 5 (T5.4) exists specifically to prove that.
 ## Critical path
 
 ```
-T0.3 → T1.1 → T1.3 → T2.1 → T2.2 → T4.1 → T5.1 → T5.2 → T6.2 → live
+T0.3 → T1.1 → T1.3 → T2.1 → T2.2 → T4.1 → T5.1 → T5.2 → T5b.1 → T5b.2 → T5b.5 → T6.2 → live
 ```
+
+**Addition (2026-12-19):** Phase 5b (upgrade to AdonisJS 7 / Node 24) was inserted ahead of
+Phase 6 and sits on the critical path. Phase 6 provisioning can still proceed in parallel —
+only cutover waits for T5b.5.
 
 The rest can move. Phase 3 is five independent changes, doable in any order or in parallel
 with Phase 2. T1.2 and T5.5 are hygiene and never block a deploy. Phase 6 needs nothing
@@ -1127,6 +1131,81 @@ involved. Failures here are cheap; the same failures after cutover are not.
   `co_id` (T5.1), the `planId` foreign key that broke every reminder delivery (T5.3), and these
   two fixture faults plus the non-exiting suite. All were production- or
   fresh-database-only — none would have appeared before cutover.
+
+## Phase 5b — Upgrade to AdonisJS 7 before cutover
+
+Added 2026-12-19. AdonisJS 7 shipped on 2026-02-25 and requires **Node 24**. Phase 5 proved
+parity on v6 / Node 22, but **Node 22 reaches end of life on 2027-04-30** and v6's own EOL is
+announced as "TBD" — deploying on either means a forced upgrade within months, against live
+data. Nothing is in production yet, so this is the cheapest moment the upgrade will ever have.
+Upgrade guide: https://docs.adonisjs.com/v6-to-v7
+
+Scope, from a scan of the codebase on 2026-12-19: most of the guide (Inertia, Edge, Vite,
+Bouncer, flash messages, removed helpers, `makeUrl`, `Request`/`Response` imports) **does not
+apply** to this API + Angular app. What does is listed per task below.
+
+**The phase is a gate in the same sense as Phase 5:** T5b.5 re-runs Phase 5 against the
+upgraded image, and Phase 6 does not start on v7 until it passes. If the upgrade stalls, the
+v6 work on `deploy-prep` remains deployable unchanged.
+
+- [ ] **T5b.1 — Branch and move the toolchain to Node 24.** Branch `adonis-v7` off
+  `deploy-prep`. Install Node 24 locally — the machine runs Node 22.22.2 from the NodeSource apt
+  repo (`/usr/bin/node`), whose source is currently disabled (`nodesource.list.distUpgrade`), so
+  this needs sudo. Then move every place T1.1 pinned 22: `.nvmrc`, `engines` in **both**
+  `package.json` and `web/package.json`, `NODE_IMAGE` in the Dockerfile, and `@types/node`.
+  Angular 21 supports Node 24, so `web/` should follow without code changes.
+  *Done when:* `node -v` reports 24.x, and both `npm ci`s pass under `engine-strict` — the web
+  one at least; the root one only once T5b.2 lands, since v6 packages may reject Node 24.
+
+- [ ] **T5b.2 — Upgrade the packages and replace the TypeScript loader.** All `@adonisjs/*`
+  packages (core, lucid, auth, session, shield, mail, static, assembler, tsconfig,
+  eslint-config, prettier-config), `@vinejs/vine` and `@japa/plugin-adonisjs` to their v7-era
+  versions. Remove `ts-node`, `ts-node-maintained` and `@swc/core`; add `@poppinss/ts-exec`
+  and point `ace.js` at it in place of `ts-node-maintained/register/esm`. Add `youch` as a dev
+  dependency — it is no longer bundled.
+  Note: `ts-node` currently sits in **dependencies**, not devDependencies — it goes entirely.
+  Dropping `@swc/core` also removes the exact-1.10.1 pin that drove T4.1's "Debian, not Alpine"
+  decision. **Keep Debian anyway** — the reason weakening is not a reason to change a proven
+  base image mid-upgrade; revisit after cutover if at all.
+  *Done when:* both lockfiles install from clean (the T1.5 standard) and `node ace --help` runs.
+
+- [ ] **T5b.3 — Apply the configuration changes.**
+  - `adonisrc.ts`: add a `hooks` block with at least `indexEntities()`; rename any
+    `onSourceFileChanged` / `onDevServerStarted` / `onBuildCompleted` / `onBuildStarting`
+    hooks; change test globs from `(.ts|.js)` to `.{ts,js}`; delete `assetsBundler` if present.
+  - `package.json` `imports`: add `#generated/*`, `#database/*` (and `#transformers/*` only if
+    transformers are adopted — they are not part of this upgrade).
+  - Encryption: remove `export const appKey` from `config/app.ts:14` (nothing else imports it)
+    and create `config/encryption.ts` using the **`legacy`** driver with
+    `keys: [env.get('APP_KEY')]`. Legacy keeps anything encrypted under v6 — session cookies,
+    signed values — readable, which is what lets the T5.2 dump and existing sessions survive.
+  *Done when:* `npm run build:all` succeeds and the app boots locally on `npm run dev`.
+
+- [ ] **T5b.4 — Clear the behavioural changes.** Each needs a look, not just a compile:
+  - **`request.all()` now merges multipart files.** Two call sites:
+    `development_planner_controller.ts:976` (`saveStage` passes the whole payload on) and
+    `:1475`. Confirm neither route accepts uploads, or switch to `request.only()`.
+  - **Shutdown hooks run in reverse order.** `bin/server.ts:47` gates the pg-boss worker's
+    shutdown in `app.terminating()`; confirm a SIGTERM still drains the worker before the
+    database connection closes (`docker compose stop app`, then read the log).
+  - **JSON requests no longer get HTML error pages.** The SPA expects JSON; confirm the
+    exception handler's responses are unchanged for 401 / 403 `E_MUST_CHANGE_PASSWORD` / 422.
+  - **Automatic route names** can collide with explicit `.as()` names or between controllers;
+    `node ace list:routes` must boot without a conflict error.
+  - **VineJS dropped `BaseModifiers`** — grep the validators.
+  *Done when:* each item above is checked and recorded here, with a fix where one was needed.
+
+- [ ] **T5b.5 — Re-run the parity gate on v7.** Repeat **T5.1–T5.5** against the v7 image:
+  throwaway Postgres 16, restore of the real dump with the view counts, the four
+  production-only paths (HTTPS + Secure cookie, proxy trust, `APP_URL` links, **reminder
+  delivery end to end** — the test suite does not cover it), local development unchanged, and
+  the test suite green. `scripts/migrate.sh` must still report the migration count matching.
+  *Done when:* every T5.x "done when" holds again on v7, with no outstanding failures.
+
+- [ ] **T5b.6 — Merge back and update the docs.** Merge `adonis-v7` into `deploy-prep`; update
+  the README (Node 24, `ts-exec`), the Dockerfile header comment, and T1.1's note that Node is
+  pinned to 22.
+  *Done when:* `deploy-prep` builds and runs v7, and nothing in the repo still claims Node 22.
 
 ## Phase 6 — Provision the server
 
