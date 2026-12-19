@@ -1178,7 +1178,56 @@ v6 work on `deploy-prep` remains deployable unchanged.
   *Done when:* `node -v` reports 24.x, and both `npm ci`s pass under `engine-strict` — the web
   one at least; the root one only once T5b.2 lands, since v6 packages may reject Node 24.
 
-- [ ] **T5b.2 — Upgrade the packages and replace the TypeScript loader.** All `@adonisjs/*`
+- [x] **T5b.2 — Upgrade the packages and replace the TypeScript loader.** ✅ Done 2026-12-19.
+  Versions taken from the official v7 API starter kit (`adonisjs/starter-kits`, `api/`), which
+  was read alongside the upgrade guide:
+
+  | package | v6 | v7 |
+  |---|---|---|
+  | `@adonisjs/core` | ^6.17.1 | ^7.7.2 |
+  | `@adonisjs/lucid` / `auth` / `mail` | 21 / 9 / 9 | ^22.5.1 / ^10.1.1 / ^10.4.1 |
+  | `@adonisjs/session` / `shield` / `static` | 7 / 8 / 1 | ^8.4.0 / ^9.0.1 / ^2.0.2 |
+  | `@adonisjs/assembler` / `tsconfig` / `eslint-config` | 7 / 1 / 2-beta | ^8.6.2 / ^2.0.0 / ^3.1.0 |
+  | `@vinejs/vine` | ^3 | ^4.4.0 |
+  | `@japa/runner` / `plugin-adonisjs` / `assert` | 3 / 3 / 4.0 | ^5.4.0 / ^5.2.0 / ^4.2.0 |
+  | `typescript` / `eslint` / `hot-hook` | 5.9 / 9 / 0.4 | **^6.0.3** / ^10.15.0 / ^1.1.0 |
+  | `@types/node` | ^22 | ^24.19.5 |
+
+  Removed `ts-node` (from **dependencies**), `ts-node-maintained` and `@swc/core`; added
+  `@poppinss/ts-exec` and `youch` as dev dependencies. `ace.js` now does
+  `import '@poppinss/ts-exec'` — note it was actually registering **`ts-node/esm`** through
+  `node:module`'s `register()`, with the `ts-node-maintained` import commented out, so the
+  guide's literal find-and-replace would not have matched.
+  **TypeScript is 6, not 7.** `typescript@latest` is now 7.1 (the native rewrite); the starter
+  kit and the guide both target 5.9/6.0, so 7 is deliberately not taken.
+  The two halves had to land in one install: core 7 has an optional peer on assembler 8 and the
+  Japa plugin a peer on core 7, so upgrading either set alone fails `ERESOLVE`. Done by writing
+  every version into `package.json` and running a single `npm install`, which kept the rest of
+  the lockfile in place rather than regenerating it.
+  Verified: both `npm ci`s pass from clean on Node 24.24.0; `node ace --help` exits 0 and
+  `node ace list` registers **44 commands** — core, Lucid (`migration:*`, `db:*`, `schema:*`)
+  and Mail (`make:mail`) all load through ts-exec. (In v7, `ace list` prints JSON when stdout
+  is not a TTY.)
+  - **`@swc/core` is still installed — as a dev dependency of `@poppinss/ts-exec`** (`~1.16`).
+    That resolves T4.1's image-size finding rather than reintroducing it: before, it reached
+    the *production* tree through `ts-node` in `dependencies` (107 MB of the 230 MB runtime
+    `node_modules`); now `npm ci --omit=dev` leaves it out. Confirm the smaller image in T5b.5.
+  - **The T5b.1 `allowScripts` finding, handled:** `package.json` now carries
+    `"allowScripts": { "@swc/core": true }`, exactly as the starter kit does; `npm
+    install-scripts ls` reports nothing unreviewed. Approved by name, not by version (npm's own
+    `approve` writes `@swc/core@1.16.31`, which a patch release would re-trigger). Its
+    postinstall only checks that the native binding loads and fetches a WASM fallback if not —
+    a no-op on glibc.
+  - **`npm audit`: 38 vulnerabilities (1 critical, 22 high) on v6 → 4 on v7.** None of the four
+    is in an AdonisJS package: `csv-parse` (moderate; fix is the 7.x major — the CSV import
+    path), `mysql2` (high; **unused** — `config/database.ts` hardcodes `postgres`, so it can
+    simply be removed), and `js-yaml` / `picomatch` (high; dev tooling only). Left for a
+    separate change; not this task's scope.
+  - Not yet attempted, by design: `npm run build`, `typecheck` and booting the app — those
+    depend on T5b.3's config changes and are its "done when".
+  - The Dockerfile header comment still describes the `@swc/core` 1.10.1 pin; T5b.6 updates it.
+
+  Original task: All `@adonisjs/*`
   packages (core, lucid, auth, session, shield, mail, static, assembler, tsconfig,
   eslint-config, prettier-config), `@vinejs/vine` and `@japa/plugin-adonisjs` to their v7-era
   versions. Remove `ts-node`, `ts-node-maintained` and `@swc/core`; add `@poppinss/ts-exec`
