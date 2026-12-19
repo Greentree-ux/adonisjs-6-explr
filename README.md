@@ -1,6 +1,6 @@
 # Function & Competency Management
 
-An AdonisJS 6 API serving an Angular 21 single-page application, backed by
+An AdonisJS 7 API serving an Angular 21 single-page application, backed by
 PostgreSQL 16. Covers the competency framework (functions, roles, tasksets,
 skills), employee data and invitations, assessments, learning periods and the
 development planner with scheduled reminders.
@@ -9,13 +9,21 @@ development planner with scheduled reminders.
 
 | | Version | Declared in |
 |---|---|---|
-| Node.js | `>=22.12 <23` (pinned 22.22.2) | `engines`, `.nvmrc` |
-| npm | 11.7.0 | — |
+| Node.js | `>=24 <25` (pinned 24.24.0) | `engines`, `.nvmrc` |
+| npm | 11.21.3 (bundled with Node 24.24.0) | — |
+| AdonisJS | 7 | `package.json` |
+| TypeScript | 6 | `package.json` |
 | PostgreSQL | 16 | — |
 
 ```bash
+nvm install        # first time only: installs the version in .nvmrc
 nvm use            # reads .nvmrc
 ```
+
+AdonisJS 7 requires Node 24. TypeScript is executed in development by
+`@poppinss/ts-exec`, registered in `ace.js`; `ts-node` is no longer used.
+TypeScript stays on 6 deliberately — `typescript@latest` is 7, which AdonisJS 7
+does not target.
 
 ### npm is the only supported package manager
 
@@ -188,7 +196,7 @@ latter only when the flag is set. Until that exists, run one instance.
 ## Tests
 
 ```bash
-node ace test        # 4 tests, two functional spec files, ~8s
+node ace test        # 8 tests, three functional spec files, ~4s
 ```
 
 **Treat a green run as a smoke check, not a safety net.** The suite is small
@@ -197,11 +205,13 @@ what it does.
 
 ### What it covers
 
-Two functional spec files, both exercising the development planner through
-real HTTP requests: manager overwrite and stage-5 approval, employee re-edit
+Three functional spec files, all through real HTTP requests. Two exercise the
+development planner: manager overwrite and stage-5 approval, employee re-edit
 triggering re-review, plan isolation across employees and managers, access
-scoped to direct reports, and the formatting of reminder sequences and the CSV
-export.
+scoped to direct reports — including that a user with no `empId` is not
+treated as the manager of users with no manager — and the formatting of
+reminder sequences and the CSV export. The third checks that unknown `/api`
+paths get a JSON 404 rather than the SPA's `index.html`.
 
 ### What it does not cover
 
@@ -229,6 +239,14 @@ export.
   `adonisrc.ts` sets `forceExit: false` and the worker keeps the event loop
   alive. If you ever see a green run that will not exit, that hook is the first
   place to look.
+- **Each run leaves 3 pg-boss jobs in the database.** pg-boss enqueues through
+  its own connection pool, outside the test transaction, so the jobs commit
+  while the reminders they name roll back. They are harmless — the worker finds
+  no reminder and completes the job, and rolled-back ids are never reused — but
+  they accumulate in `pgboss.job`. A dedicated test database would fix it.
+- The suite starts its own HTTP server on `PORT` (3333 by default), so it
+  cannot run while `npm run dev` holds that port. Use
+  `PORT=3334 node ace test` to run both.
 
 ## Configuration
 

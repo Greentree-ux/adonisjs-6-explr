@@ -1,12 +1,16 @@
 # syntax=docker/dockerfile:1
 
 # =============================================================================
-# Multi-stage build for the AdonisJS 6 + Angular application.
+# Multi-stage build for the AdonisJS 7 + Angular application.
 #
-# Debian (bookworm-slim), NOT Alpine. @swc/core is pinned to exactly 1.10.1 and
-# ships as a platform-specific native binary; Alpine's musl libc resolves a
-# different build of it and fails in ways that read as corrupt dependencies
-# rather than as a libc mismatch. The glibc base avoids the whole class.
+# Debian (bookworm-slim), NOT Alpine. Under AdonisJS 6 the deciding reason was
+# @swc/core, pinned to exactly 1.10.1: it ships as a platform-specific native
+# binary, and Alpine's musl libc resolved a different build that failed in ways
+# that read as corrupt dependencies rather than a libc mismatch. AdonisJS 7
+# dropped that pin (T5b.2) — @swc/core now arrives only as a build-time
+# dependency of @poppinss/ts-exec — so the reason is weaker, but this base is
+# the one the parity gate (T5b.5) proved, and native modules remain in the
+# Angular toolchain. Revisit after cutover if at all, not mid-upgrade.
 #
 # Three stages:
 #   1. web-build     - Angular CLI compiles web/ into /app/public
@@ -53,7 +57,8 @@ RUN npm run build
 # Stage 2 - AdonisJS backend
 #
 # Needs the full dependency tree, not just production: @adonisjs/assembler,
-# typescript and @swc/core all run here. None of them reach the final image.
+# typescript and @poppinss/ts-exec (with its @swc/core) all run here. None of
+# them reach the final image.
 # -----------------------------------------------------------------------------
 FROM ${NODE_IMAGE} AS server-build
 

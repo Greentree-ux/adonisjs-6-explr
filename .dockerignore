@@ -7,9 +7,9 @@
 
 # ---------------------------------------------------------------------------
 # Dependency trees — reinstalled inside the image from the lockfiles.
-# Copying them in would also ship host-built native binaries (@swc/core is
-# pinned to an exact version and resolves per-platform), which is precisely
-# the class of breakage T4.1 avoids by building on Debian.
+# Copying them in would also ship host-built native binaries (@swc/core,
+# esbuild and others resolve per-platform), which is precisely the class of
+# breakage T4.1 avoids by installing inside the image.
 # ---------------------------------------------------------------------------
 node_modules
 web/node_modules

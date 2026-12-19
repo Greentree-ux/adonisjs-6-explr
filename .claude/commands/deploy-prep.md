@@ -100,6 +100,10 @@ package manifests disagree about Angular.
 - [x] **T1.1 — Declare the Node version.** ✅ Done 2026-09-22. Added
   `"engines": { "node": ">=22.12 <23" }` to both `package.json` and `web/package.json`, plus a
   `.nvmrc` containing `22.22.2`.
+  ⚠️ **Superseded by T5b.1 (2026-12-19): the pin is now Node 24** — `engines` `>=24 <25` in both
+  manifests, `.nvmrc` `24.24.0`, Docker base `node:24-bookworm-slim` — because AdonisJS 7
+  requires it. The mechanism below (engines + `engine-strict=true`) is unchanged; only the
+  version moved. The 22.x figures in this entry are the record of what was done then.
   *Done when:* `npm ci` warns on a deliberately wrong Node version. — verified by temporarily
   inverting the range to `">=23 <24"` while running 22.22.2 (only one Node is installed, so
   the range was moved rather than the runtime); npm emitted
