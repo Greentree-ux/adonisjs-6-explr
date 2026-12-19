@@ -1358,6 +1358,10 @@ v6 work on `deploy-prep` remains deployable unchanged.
     `router.get('*', …)` fallback at `start/routes.ts:155` matches every unmatched GET,
     `/api` included, so a mistyped or removed API URL looks like success with an HTML body
     rather than a JSON 404. Fix: return a JSON 404 for `/api` paths inside the fallback.
+    ✅ **Fixed 2026-12-19, in its own commit after T5b.4.** The fallback now answers
+    `404 {"message":"Not found"}` for `/api` and `/api/…` (exact prefix, so an SPA path like
+    `/apiary` still gets `index.html`). New `tests/functional/spa_fallback.spec.ts` failed
+    against the old route (`/api: expected 200 to equal 404`) and passes now; suite 8/8.
   - **A failed `listen` leaves the process alive.** With the worker enabled, pg-boss starts in
     the `booted` hook *before* the HTTP server binds; on `EADDRINUSE` the server errors but
     pg-boss keeps the event loop open, so the process neither serves nor exits. Unlikely inside

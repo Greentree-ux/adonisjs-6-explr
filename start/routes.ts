@@ -152,7 +152,15 @@ router
   .use([middleware.auth(), middleware.forceChangePassword()])
 
 // SPA catch-all route (public - Angular handles its own auth)
-router.get('*', async ({ response }) => {
+router.get('*', async ({ request, response }) => {
+  // Unmatched API paths must not fall through to the SPA: a mistyped or
+  // removed endpoint would otherwise answer 200 with index.html, which an API
+  // client reads as success.
+  const url = request.url()
+  if (url === '/api' || url.startsWith('/api/')) {
+    return response.notFound({ message: 'Not found' })
+  }
+
   const indexHtml = readFileSync(join(app.publicPath(), 'index.html'), 'utf-8')
   return response.type('html').send(indexHtml)
 })
