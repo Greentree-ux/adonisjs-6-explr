@@ -1,3 +1,4 @@
+import { indexEntities } from '@adonisjs/core/generators'
 import { defineConfig } from '@adonisjs/core/app'
 
 export default defineConfig({
@@ -59,12 +60,12 @@ export default defineConfig({
   tests: {
     suites: [
       {
-        files: ['tests/unit/**/*.spec(.ts|.js)'],
+        files: ['tests/unit/**/*.spec.{ts,js}'],
         name: 'unit',
         timeout: 2000,
       },
       {
-        files: ['tests/functional/**/*.spec(.ts|.js)'],
+        files: ['tests/functional/**/*.spec.{ts,js}'],
         name: 'functional',
         timeout: 30000,
       },
@@ -81,14 +82,24 @@ export default defineConfig({
 
   /*
   |--------------------------------------------------------------------------
-  | Assets bundler
+  | Assembler hooks
   |--------------------------------------------------------------------------
+  |
+  | indexEntities() is the one hook AdonisJS 7 requires: it writes barrel files
+  | for controllers, events and listeners into .adonisjs/server/, imported
+  | through the "#generated/*" alias in package.json.
+  |
+  | Deliberately absent: indexPages() and the Vite hook (no Inertia, no Vite),
+  | generateRegistry() (no Tuyau API client) and indexPolicies() (no Bouncer).
   |
   | The frontend is an Angular application in "web/", built by the Angular CLI
   | straight into the repo-root "public/" directory (see web/angular.json
-  | outputPath). AdonisJS serves it as static files, so no asset bundler and no
-  | build hook are wired in here.
+  | outputPath) and served by AdonisJS as static files. No assets hook is wired
+  | in here for it; `npm run build:all` runs the Angular build first. v6's
+  | `assetsBundler: false` said the same thing and no longer exists in v7.
   |
   */
-  assetsBundler: false,
+  hooks: {
+    init: [indexEntities()],
+  },
 })

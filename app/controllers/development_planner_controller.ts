@@ -307,7 +307,9 @@ export default class DevelopmentPlannerController {
     const currentUser = auth.user!
     const currentPeriod = await this.learningPeriodService.getCurrentPeriodForUser(currentUser)
 
-    if (!currentPeriod) {
+    // A user without an empId manages nobody. Without this guard the query
+    // below becomes `WHERE mgr_id IS NULL` and lists every unmanaged user.
+    if (!currentUser.empId || !currentPeriod) {
       return response.ok({ data: [] })
     }
 
@@ -1036,7 +1038,8 @@ export default class DevelopmentPlannerController {
 
       return response.ok({ message: `Stage ${stage} saved successfully`, data: plan })
     } catch (error) {
-      return response.internalServerError({ error: error.message })
+      const message = error instanceof Error ? error.message : 'Failed to save stage'
+      return response.internalServerError({ error: message })
     }
   }
 

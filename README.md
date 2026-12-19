@@ -19,12 +19,15 @@ nvm use            # reads .nvmrc
 
 ### npm is the only supported package manager
 
-Do not use yarn or pnpm. The build depends on an npm-only `overrides` entry in
-`package.json` that pins `strtok3` to `8.0.1`, resolving a transitive conflict
-under `@adonisjs/core` → `@adonisjs/bodyparser` → `file-type`. yarn's
-`resolutions` and `pnpm.overrides` were removed rather than kept in sync,
-because a stale duplicate is worse than none: installing under a different
-package manager silently drops the pin and reintroduces the conflict.
+Do not use yarn or pnpm. Both lockfiles are npm's, and `package.json` carries
+npm-only settings: `allowScripts`, which approves `@swc/core`'s install script
+for npm 11.21+.
+
+Under AdonisJS 6 the build also depended on an npm `overrides` entry pinning
+`strtok3` to `8.0.1`. AdonisJS 7 removed the need for it, and the pin was
+removed with the upgrade (T5b.3): `@adonisjs/bodyparser` 11 → `file-type` 22
+requires `strtok3` 10, and keeping the old pin made the application fail at
+boot with `does not provide an export named 'createTokenizerView'`.
 
 `engine-strict=true` is set in `.npmrc` (and `web/.npmrc`, since npm reads
 project config from the working directory only), so an install on the wrong

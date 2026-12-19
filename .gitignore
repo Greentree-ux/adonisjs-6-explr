@@ -3,6 +3,11 @@ node_modules
 build
 tmp
 
+# AdonisJS 7 generated code (T5b.3). The indexEntities() hook in adonisrc.ts
+# rewrites .adonisjs/server/ on every `node ace serve` and `node ace build`, so
+# it is build output like build/ — a committed copy would only go stale.
+.adonisjs
+
 # Secrets
 .env
 .env.local

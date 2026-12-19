@@ -22,6 +22,7 @@ web/node_modules
 # happened to be lying around rather than the one the image built.
 # ---------------------------------------------------------------------------
 build
+.adonisjs
 public
 web/dist
 web/.angular

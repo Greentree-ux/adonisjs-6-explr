@@ -28,7 +28,7 @@ export default class User extends compose(BaseModel, AuthFinder) {
   declare fnroleId: number | null
 
   @column()
-  declare empId: number
+  declare empId: number | null
 
   @column()
   declare email: string

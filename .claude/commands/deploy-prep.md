@@ -1239,7 +1239,64 @@ v6 work on `deploy-prep` remains deployable unchanged.
   base image mid-upgrade; revisit after cutover if at all.
   *Done when:* both lockfiles install from clean (the T1.5 standard) and `node ace --help` runs.
 
-- [ ] **T5b.3 — Apply the configuration changes.**
+- [x] **T5b.3 — Apply the configuration changes.** ✅ Done 2026-12-19.
+  - **`adonisrc.ts`:** `hooks: { init: [indexEntities()] }` added, with a comment recording why
+    `indexPages()`, the Vite hook, `generateRegistry()` and `indexPolicies()` are absent (no
+    Inertia, Vite, Tuyau or Bouncer). Test globs now `.spec.{ts,js}`. `assetsBundler: false`
+    removed — its comment about the Angular build moved into the hooks comment. No v6 hooks
+    existed to rename.
+  - **`package.json`:** `#generated/*` → `./.adonisjs/server/*.js` added; `#database/*` was
+    already present.
+  - **Encryption:** `config/encryption.ts` created with the **`legacy`** driver keyed by
+    `APP_KEY` (checked against core 7.7.2's own `drivers.legacy({ keys })` signature, and its
+    `app_provider` throws at boot without this file). `appKey` and the now-unused `Secret`
+    import removed from `config/app.ts`; nothing else imported `appKey`. On boot the session,
+    XSRF and encrypted cookies are issued in the same `s:` / `e:` formats as v6.
+  - **`.adonisjs/` is git- and docker-ignored.** `indexEntities()` regenerates its 3 barrel
+    files on every `serve` and `build`, so it is build output like `build/`. The Docker build
+    regenerates it inside `node ace build`.
+
+  **Two type errors surfaced, from TypeScript 6 and Lucid 22 — both fixed:**
+  - `development_planner_controller.ts` `saveStage`: `catch (error)` read `error.message`, but
+    TS 6 defaults `strict` on, making catch variables `unknown`. Now uses the codebase's
+    existing `error instanceof Error ? … : …` idiom.
+  - `org_admin_controller.ts:242`: the CSV import merges `empId: number | null` into `User`,
+    whose model declared `empId: number`. **The model was wrong** — `users.emp_id` is
+    `.nullable()` in its migration and the code already guards `!currentUser.empId`. Lucid 22
+    types `merge()` strictly; Lucid 21 did not. Model corrected to `number | null`.
+  - That correction exposed **a real bug in `getTeamMembers`**: for a user with no `empId`,
+    `.where('mgrId', null)` compiles to `WHERE mgr_id IS NULL`, listing **every unmanaged user**
+    as their team. Now returns an empty list, mirroring `assessment_controller.ts:166`.
+
+  **The `strtok3` override had to go.** First boot failed with `The requested module
+  'strtok3/core' does not provide an export named 'createTokenizerView'`. `package.json`
+  carried `"overrides": { "strtok3": "8.0.1" }` (from 2025-04-15, consolidated in T1.2) for a
+  v6-era conflict under `bodyparser` → `file-type`. v7's `bodyparser` 11 → `file-type` 22 needs
+  `strtok3` ^10, so the pin that fixed v6 broke v7. Removed; the tree now resolves a single
+  `strtok3@10.10.1` with nothing invalid in `npm ls`. The README's npm-only section, which
+  cited the pin as its reason, is rewritten.
+
+  Verified from clean (`rm -rf node_modules .adonisjs && npm ci`): `tsc --noEmit` exit 0;
+  `npm run build:all` exit 0 with `build/public/index.html` and `build/config/encryption.js`
+  present; `npm run dev` boots against the local database — SPA `200 text/html`,
+  `/api/auth/me` `401` JSON, an invalid login payload `422` with field errors, and a wrong
+  password `400` `E_INVALID_CREDENTIALS` (same status as v6) after a successful `EmpData`
+  query. A successful login was **not** exercised (no known dev password) — T5b.5 covers it.
+  - ⚠️ **Finding — pre-existing authorization bug, not caused by v7 and not fixed here.**
+    `development_planner_controller.ts` lines ~363, ~983 (`saveStage`) and ~1484 authorize a
+    manager with `subjectUser.mgrId !== currentUser.empId`. Both columns are nullable and
+    `null !== null` is false, so **a user with no `empId` passes the check for any user whose
+    `mgr_id` is null** — viewing and overwriting their plan. The dev database has 1 user of 16
+    with no `emp_id` and 1 with no `mgr_id`. `assessment_controller.ts:293` does it correctly
+    (`!currentUser.empId || …`). Fix before cutover, as its own change.
+  - **ESLint 10 runs but reports 1788 problems**, 1748 of them auto-fixable Prettier
+    formatting (e.g. the one-line `commands: [...]` in `adonisrc.ts`). Very likely
+    pre-existing — the codebase does not appear to have been formatted to this config — and
+    not a "done when". A mass reformat does not belong inside the upgrade.
+  - **For T5b.4:** the `node ace serve --hmr` watcher ignored `SIGTERM` and needed `SIGKILL`
+    when run headless. Dev-only, but worth a look alongside the server's shutdown check.
+
+  Original task:
   - `adonisrc.ts`: add a `hooks` block with at least `indexEntities()`; rename any
     `onSourceFileChanged` / `onDevServerStarted` / `onBuildCompleted` / `onBuildStarting`
     hooks; change test globs from `(.ts|.js)` to `.{ts,js}`; delete `assetsBundler` if present.
