@@ -1393,7 +1393,104 @@ v6 work on `deploy-prep` remains deployable unchanged.
   - **VineJS dropped `BaseModifiers`** — grep the validators.
   *Done when:* each item above is checked and recorded here, with a fix where one was needed.
 
-- [ ] **T5b.5 — Re-run the parity gate on v7.** Repeat **T5.1–T5.5** against the v7 image:
+- [x] **T5b.5 — Re-run the parity gate on v7.** ✅ Done 2026-12-19. **The gate passed with
+  no outstanding failures, and no code change was needed** — every T5.x "done when" holds on
+  AdonisJS 7 / Node 24, re-run the same way as the originals (Caddy on 8080/8443 with
+  `.env.docker`, certificates validated against Caddy's internal CA rather than skipped).
+
+  **The image.** `docker compose build` exit 0. The previous image was tagged
+  `fcm-app:v6-parity` first and kept, as the last-known-good v6 artifact.
+
+  | | v6 (T4.1) | v7 |
+  |---|---|---|
+  | image | 630 MB | **489 MB** |
+  | runtime `node_modules` | 230 MB, `@swc/core` 107 MB of it | **126 MB, no `@swc`** — T4.1's finding, closed by T5b.2 |
+  | Node | 22 | **24.24.0** |
+  | Angular bundle | `main-WI4F6RS4.js` 558.21 kB | **identical hash and size** |
+
+  Two build warnings, both benign: `web/`'s `npm ci` skips 5 unapproved install scripts
+  (`@parcel/watcher`, `esbuild` ×2, `lmdb`, `msgpackr-extract` — watch-mode and build-cache
+  accelerators; the identical bundle hash is the proof they are not needed), and
+  `npm warn using --force` is `npm cache clean --force` on Dockerfile:99, which npm requires.
+
+  **T5.1 — fresh database.** v6 stack and volumes removed (`down -v`), Postgres 16 started
+  alone, `scripts/migrate.sh` **0 → 55** with its count check passing, `role_seeder` created
+  the bootstrap organisation, roles and sysadmin on the empty database (the step that failed in
+  the original T5.1). Through Caddy over HTTPS: UI 200 on HTTP/2 with `ssl_verify=0`, bundle
+  200 at 558,213 bytes, login 200 (`sys_admin`, `mustChangePassword: true`), `adonis-session`
+  **Secure + HttpOnly + SameSite=Lax**, `/api/auth/me` **200 with the jar, 401 without**,
+  login present in Caddy's access log.
+
+  **T5.2 — real data.** T0.2 dump checksum OK; app stopped; TOC shows 3 `MATERIALIZED VIEW`
+  and 3 `MATERIALIZED VIEW DATA`; `public` and `pgboss` dropped; `pg_restore --no-owner
+  --no-privileges` exit 0. Inventory **34 / 3 / 8 / 55** and data **4 / 144 / 116**,
+  **16 / 106 / 400** — all identical to T0.2. New for v7: `migrate.sh` against the restored
+  database reports **55 → 55, "Already up to date"** — Lucid 22 recognises every migration v6
+  recorded and re-applies nothing, which is the property a real upgrade depends on. Protected
+  routes returned `403 E_MUST_CHANGE_PASSWORD` until the seeded password was changed (200).
+  Lead Associate via `GET /api/fnfnroles/3/4`: `Chemical - Trombay` / `Lead Associate`, **36
+  rows across 6 sub-functions, 5 null tasksets, 31 distinct** — T5.2's figures exactly;
+  `/api/fnfnroles` lists 10 roles including all four Chemical–Trombay ones.
+
+  **T5.3 — production-only paths**, against the container with Mailpit on the Compose network
+  (`-p 127.0.0.1:18025:8025` for reading mail):
+  1. **Session across redirect — PASS.** `http://localhost:8080/api/auth/me` → Caddy **308**
+     → HTTPS → **200** as the signed-in user (`--connect-to localhost:443:127.0.0.1:8443`).
+  2. **CSRF — unchanged.** `/api` POST without a token → 200; `list:routes` in the container:
+     40 routes, 21 state-changing, **0 outside `/api/`**. Still guards nothing; `sameSite:
+     'lax'` remains the real defence. Recorded, as in T5.3, rather than waved through.
+  3. **Password reset via `APP_URL` — PASS end to end.** From `noreply@fcm.local`; link
+     `https://localhost:8443/reset-password?token=…&email=…`, no `localhost:3333`, no doubled
+     slash; token used (200), new password logs in (200), **old password now rejected (400)**.
+  4. **Reminder at the intended local time — PASS.** A disposable employee
+     (`t5b5-check@example.com`, container DB only) saved a stage-5 action plan through Caddy
+     with milestone 1 = today and a 0-day email reminder. Delivered **in ~1 s**: *"Development
+     Plan Reminder: T5b5 reminder check"* in Mailpit, pg-boss job `completed`, `last_sent_at`
+     written, `once` reminder deactivated. The job's singleton key
+     `reminder-14-1797651000000` decodes to **03:30 UTC = 09:00 Asia/Kolkata** —
+     `REMINDER_SEND_HOUR` honoured, container `TZ=UTC`. This is the worker's
+     `actionPlan → plan → user` preload, the exact path T5.3's foreign-key bug broke.
+
+  **T5.4 — local development.** Host Mailpit (`--smtp 127.0.0.1:1025`) and a **fresh
+  `npm run dev` on 3334**, so the code under test was exactly HEAD. A disposable account
+  (`t5b5-local@example.com`, Sample Co, `emp_id` 990002) was given its password *through the
+  app's own reset flow* rather than by touching any real account:
+
+  | path | result |
+  |---|---|
+  | 3. reset link | `http://localhost:3333/reset-password?…` — the `APP_URL` fallback; from the fallback `noreply@example.com`; token used, 200 |
+  | 1. login + session | 200; `/me` **200 with cookie, 401 without**; cookie HttpOnly, correctly **not** `Secure` locally |
+  | 2. CSRF | `/api` POST without token → 200, same as the container |
+  | 4. reminder | delivered **in ~2 s** |
+
+  Its rows (plan 121, action plan 162, reminder 45, its pg-boss job, user 34, the `emp_data`
+  row) were deleted afterwards; the dev database's ten-figure baseline matched exactly and the
+  dev `.env` md5 was unchanged.
+
+  **T5.5 — test suite.** `node ace test` **8/8, exit 0, ~4 s, twice**, and it exits rather
+  than hanging (T5.5's teardown still works under v7).
+
+  ⚠️ **Finding — the suite leaks pg-boss jobs into the development database.** Each run leaves
+  **3 `development-plan-reminder` jobs** behind. The reminder rows roll back with
+  `withGlobalTransaction()`, but pg-boss enqueues through **its own connection pool**, outside
+  that transaction, so the jobs commit. T5.5's isolation check counted four application tables
+  and not `pgboss.job`, which is why it never showed. Pre-existing, not v7. **Harmless as
+  things stand**: the worker finds no reminder and completes the job, and since `nextval` is
+  never rolled back, a leaked job's `reminderId` can never match a real reminder. All 18 found
+  (12 already present at this task's baseline — every one from this session's own test runs,
+  at 12:46, 12:47, 13:04, 13:07 and 13:19 UTC) pointed at non-existent reminders and were
+  deleted; `pgboss.job` is back to T5.4's **0**. Fix later by giving the suite its own database
+  (`.env.test`, which T5.5 noted is absent) or by enqueueing through the transaction.
+
+  **State left behind.** Compose stack and Mailpit container removed with their volumes
+  (`down -v`); images `fcm-app:local` (v7, 489 MB) and `fcm-app:v6-parity` (630 MB) kept.
+  `migrate.sh` wrote two dumps to the git-ignored `backups/`: `…20261219-184331` (the empty
+  fresh database) and `…20261219-184436` (**a copy of the restored T0.2 data** — treat it as
+  sensitive as the real database). The developer's own `npm run dev` on 3333 was found **no
+  longer running** partway through this task; nothing here targeted it (every stop was by
+  the PID on port 3334, or SIGINT to that watcher), but it was not restarted on their behalf.
+
+  Original task: Repeat **T5.1–T5.5** against the v7 image:
   throwaway Postgres 16, restore of the real dump with the view counts, the four
   production-only paths (HTTPS + Secure cookie, proxy trust, `APP_URL` links, **reminder
   delivery end to end** — the test suite does not cover it), local development unchanged, and
