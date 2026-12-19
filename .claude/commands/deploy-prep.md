@@ -1315,7 +1315,67 @@ v6 work on `deploy-prep` remains deployable unchanged.
     signed values — readable, which is what lets the T5.2 dump and existing sessions survive.
   *Done when:* `npm run build:all` succeeds and the app boots locally on `npm run dev`.
 
-- [ ] **T5b.4 — Clear the behavioural changes.** Each needs a look, not just a compile:
+- [x] **T5b.4 — Clear the behavioural changes.** ✅ Done 2026-12-19. **No code change was
+  needed** — each item was checked against the installed v7 source and, where it can be, by
+  running the built server (`node build/bin/server.js` on port 3334, so as not to disturb a
+  dev server on 3333).
+  - **`request.all()` — safe as is.** With `autoProcess: true` (config/bodyparser.ts) every
+    multipart request has its files streamed to tmp and, in v7, merged into `all()`. Neither
+    call site consumes it wholesale: `saveStage` reads six named fields (`selectedSkillIds`,
+    `selectedRoleIds`, `selectedSkills`, `subfunctions`, `otherSkills`, `actionPlans`) behind
+    `Array.isArray`-style guards and never spreads or merges the payload into a model;
+    `finalize` reads only `isManager`. A file under one of those keys degrades exactly as
+    malformed JSON already does. The SPA sends JSON; the only upload endpoint is
+    `importEmpData`, via `request.file()`. `request.only()` would add nothing.
+  - **Shutdown order — changed, and v7's order is the safer one.** Core registers its own
+    `terminating` hook that closes the HTTP server, *after* ours (ours is in `tap()`, before
+    `httpServer().start()`). v6 ran them in registration order — stop pg-boss, then close
+    HTTP — which left a window where a still-running request that saves a reminder lazily
+    starts a **new** pg-boss instance nobody stops. v7's reverse order drains requests first,
+    then stops pg-boss. Either way all `terminating` hooks finish before provider shutdown
+    (`Application.terminate()` awaits `runReverse`, then `providersManager.shutdown`;
+    `@poppinss/hooks` awaits each handler in a `for` loop), so pg-boss is stopped while Lucid's
+    connections are still open. Measured: `SIGTERM` → **exit 0 in 563 ms**,
+    `pg-boss worker stopped` logged. A `NODE_DEBUG=adonisjs:core,adonisjs:app` trace shows
+    `closing http server process` before `shutting down "DatabaseServiceProvider"`; the
+    pg-boss line *prints* after that only because pino buffers stdout while debuglog writes
+    stderr synchronously — the code path proves the order, not the line order.
+  - **JSON error responses — `/api` unchanged, the rest now content-negotiated.**
+    `HttpExceptionHandler.handle` answers everything under `/api` itself, so a protected route
+    without a session is `401` JSON `{"message":"An error occurred"}` whether `Accept` is JSON
+    or HTML. The `403 E_MUST_CHANGE_PASSWORD` and role 403s are written directly with
+    `response.forbidden()` and never reach the handler. Outside `/api`, v7's change shows:
+    JSON `Accept` → JSON 404, HTML `Accept` → HTML 404. In production mode both are bare
+    (`{"message":"Cannot POST:/not-an-api-route"}`, `<p>…</p>`) — **no stack frames**; dev
+    mode adds them, as intended.
+  - **Route names — no conflict.** `node ace list:routes` boots; 40 routes, 39 with explicit
+    `api.*` names, all unique. The one unnamed route is the `*` SPA fallback, a closure v7 has
+    no controller to name from.
+  - **VineJS `BaseModifiers` — not used.** Nothing imports it or any `@vinejs/vine/build/*`.
+
+  **Findings, none caused by v7 and none fixed here:**
+  - ⚠️ **`GET /api/<anything unknown>` returns `200` with the SPA's `index.html`.** The
+    `router.get('*', …)` fallback at `start/routes.ts:155` matches every unmatched GET,
+    `/api` included, so a mistyped or removed API URL looks like success with an HTML body
+    rather than a JSON 404. Fix: return a JSON 404 for `/api` paths inside the fallback.
+  - **A failed `listen` leaves the process alive.** With the worker enabled, pg-boss starts in
+    the `booted` hook *before* the HTTP server binds; on `EADDRINUSE` the server errors but
+    pg-boss keeps the event loop open, so the process neither serves nor exits. Unlikely inside
+    the container (nothing else binds 3333 there), but Docker would then see a live process
+    failing its healthcheck rather than a crash it could restart. Worth closing in T7.3.
+  - **`node ace serve` ignores `SIGTERM`** — reproduced: watcher and child both survive
+    `SIGTERM`; `SIGINT` (Ctrl+C) stops both. `bin/console.ts` maps `SIGTERM` to
+    `app.terminate()`, which replaces Node's default exit but does not end the long-running
+    `serve` command. Same line in the v7 starter kit, so upstream behaviour; **dev only** —
+    the image runs `bin/server.js`, which handles `SIGTERM` correctly (above).
+  - **The `pg` "client is already executing a query" deprecation is test-only.** Traced to
+    `getStage5AvailableFocusSkills`'s `Promise.all` of three queries: in production each takes
+    its own pooled connection, but under `withGlobalTransaction()` all share one. The only
+    explicit transaction (`learning_period_service.ts`) awaits sequentially. It becomes a
+    **test failure** under `pg` 9, which turns the warning into an error — sequence those
+    three queries, or accept it then.
+
+  Original task: Each needs a look, not just a compile:
   - **`request.all()` now merges multipart files.** Two call sites:
     `development_planner_controller.ts:976` (`saveStage` passes the whole payload on) and
     `:1475`. Confirm neither route accepts uploads, or switch to `request.only()`.
