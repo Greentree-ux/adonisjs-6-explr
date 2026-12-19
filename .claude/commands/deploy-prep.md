@@ -1501,7 +1501,37 @@ v6 work on `deploy-prep` remains deployable unchanged.
   the test suite green. `scripts/migrate.sh` must still report the migration count matching.
   *Done when:* every T5.x "done when" holds again on v7, with no outstanding failures.
 
-- [ ] **T5b.6 — Merge back and update the docs.** Merge `adonis-v7` into `deploy-prep`; update
+- [x] **T5b.6 — Merge back and update the docs.** ✅ Done 2026-12-19. **Phase 5b is
+  complete.**
+  - **Docs** (committed on `adonis-v7` first, so the merge carried everything): README now
+    says AdonisJS 7 on Node `>=24 <25` / 24.24.0 with npm 11.21.3, `nvm install` for first
+    setup, ts-exec in place of ts-node, TypeScript held at 6 and why; its Tests section is
+    updated to 8 tests in three files and gains the leaked-pg-boss-jobs and port-3333 notes.
+    The Dockerfile header and the Stage 2 comment no longer describe the `@swc/core` 1.10.1
+    pin as current, and record why Debian stays anyway; the `.dockerignore` comment likewise;
+    `compose.yaml`'s healthcheck comment says Node 24. T1.1 carries a superseded note rather
+    than a rewrite, so its record stays intact. A repo-wide search for Node 22 / `ts-node` /
+    AdonisJS 6 finds only past-tense history (here, the Dockerfile header, the README's
+    `strtok3` paragraph and `config/encryption.ts`'s description of the legacy format).
+  - **Merge:** `git merge --ff-only adonis-v7` — `deploy-prep` had not moved since T5b.1
+    branched, so it fast-forwarded and the history stays linear, one commit per task, as
+    the rest of this branch is. `adonis-v7` is left in place, now identical to `deploy-prep`.
+  - **Verified on `deploy-prep` itself, from clean** (both `node_modules`, `.adonisjs` and
+    `build` deleted): root and web `npm ci` exit 0 on Node 24.24.0; `tsc --noEmit` 0;
+    `npm run build:all` 0 with bundle `main-WI4F6RS4.js`; `node ace test` **8/8** on the
+    default port 3333. The Docker build re-ran `COPY . ./` and `node ace build` (the merge
+    changed context files) and then **hit the cache on the runtime layer** — the rebuilt
+    `build/` was byte-identical to T5b.5's, so the final image *is* the artifact the parity
+    gate tested: `fcm-app:local`, 489 MB, Node 24.24.0, `@adonisjs/core` 7.7.2,
+    `config/encryption.js` present.
+  - The test run left its 3 pg-boss jobs in the dev database (T5b.5's finding); removed,
+    `pgboss.job` back to 0.
+
+  **Phase 6 can start on v7.** Nothing in the server-side steps changes: the image, Compose
+  file and `migrate.sh` procedure are the same shape; the only difference a server sees is a
+  `node:24` base image.
+
+  Original task: Merge `adonis-v7` into `deploy-prep`; update
   the README (Node 24, `ts-exec`), the Dockerfile header comment, and T1.1's note that Node is
   pinned to 22.
   *Done when:* `deploy-prep` builds and runs v7, and nothing in the repo still claims Node 22.
