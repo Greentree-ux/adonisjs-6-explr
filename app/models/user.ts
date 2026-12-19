@@ -43,7 +43,7 @@ export default class User extends compose(BaseModel, AuthFinder) {
   declare lastName: string | null
 
   @column()
-  declare mgrId: number
+  declare mgrId: number | null
 
   @column.date({ columnName: 'date_of_joining' })
   declare dateOfJoining: DateTime | null

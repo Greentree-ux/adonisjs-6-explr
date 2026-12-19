@@ -1289,6 +1289,13 @@ v6 work on `deploy-prep` remains deployable unchanged.
     `mgr_id` is null** — viewing and overwriting their plan. The dev database has 1 user of 16
     with no `emp_id` and 1 with no `mgr_id`. `assessment_controller.ts:293` does it correctly
     (`!currentUser.empId || …`). Fix before cutover, as its own change.
+    ✅ **Fixed 2026-12-19, in its own commit after T5b.3.** There were **four** such checks,
+    not three — `getStage`, `saveStage`, `finalize` and `exportCsv` — all now go through one
+    `isManagerOf(manager, subject)` helper that requires the manager's `empId` to be non-null.
+    `User.mgrId` corrected to `number | null` to match the column. Regression test added to
+    `development_planner_phase7.spec.ts`; it was run against the unfixed controller first and
+    **failed there with a 200** on another user's plan, so it does catch the hole. Suite now
+    5 tests, all passing on v7.
   - **ESLint 10 runs but reports 1788 problems**, 1748 of them auto-fixable Prettier
     formatting (e.g. the one-line `commands: [...]` in `adonisrc.ts`). Very likely
     pre-existing — the codebase does not appear to have been formatted to this config — and

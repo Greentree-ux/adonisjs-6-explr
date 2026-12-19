@@ -40,6 +40,18 @@ export default class DevelopmentPlannerController {
     return now.month >= 4 ? now.year : now.year - 1
   }
 
+  /**
+   * Whether `manager` is the direct manager of `subject`.
+   *
+   * Both users.emp_id and users.mgr_id are nullable, and a bare
+   * `subject.mgrId !== manager.empId` treats null === null as a match: a user
+   * with no empId would pass for every user with no manager. Requiring the
+   * manager's empId first closes that, as assessment_controller does.
+   */
+  private isManagerOf(manager: User, subject: User): boolean {
+    return manager.empId !== null && subject.mgrId === manager.empId
+  }
+
   private normalizeKnowledgeSkillType(
     value: unknown
   ): (typeof this.manualSkillTypeLabels)[number] | null {
@@ -362,7 +374,7 @@ export default class DevelopmentPlannerController {
 
     // Authorization: user can view own plans, manager can view direct reports
     if (userId !== currentUser.id) {
-      if (!subjectUser || subjectUser.mgrId !== currentUser.empId) {
+      if (!subjectUser || !this.isManagerOf(currentUser, subjectUser)) {
         return response.forbidden({ error: 'Access denied' })
       }
     }
@@ -982,7 +994,7 @@ export default class DevelopmentPlannerController {
     const subjectUser = isManagerEdit ? await User.find(userId) : currentUser
 
     if (isManagerEdit) {
-      if (!subjectUser || subjectUser.mgrId !== currentUser.empId) {
+      if (!subjectUser || !this.isManagerOf(currentUser, subjectUser)) {
         return response.forbidden({ error: 'Access denied' })
       }
     }
@@ -1484,7 +1496,7 @@ export default class DevelopmentPlannerController {
       return response.notFound({ error: 'User not found' })
     }
 
-    if (targetUser.id !== currentUser.id && targetUser.mgrId !== currentUser.empId) {
+    if (targetUser.id !== currentUser.id && !this.isManagerOf(currentUser, targetUser)) {
       return response.forbidden({ error: 'Access denied' })
     }
 
@@ -1557,7 +1569,7 @@ export default class DevelopmentPlannerController {
     // Check permissions: user or manager only
     if (userId !== currentUser.id) {
       const subjectUser = await User.find(userId)
-      if (!subjectUser || subjectUser.mgrId !== currentUser.empId) {
+      if (!subjectUser || !this.isManagerOf(currentUser, subjectUser)) {
         return response.forbidden({ error: 'Access denied' })
       }
     }

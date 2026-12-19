@@ -125,6 +125,80 @@ test.group('Development planner phase 7', (group) => {
     assert.notInclude(betaCsv, 'Alpha action plan')
   })
 
+  test('a user with no empId cannot reach the plans of users with no manager', async ({
+    assert,
+  }) => {
+    const scenario = await createScenario()
+    await createSubmittedPlan(scenario, { taskDescription: 'Unmanaged action plan' })
+
+    // users.emp_id and users.mgr_id are both nullable. A manager check written
+    // as `subject.mgrId !== currentUser.empId` matches null against null, so
+    // this user would pass as the manager of anyone whose mgr_id is null.
+    scenario.employee.mgrId = null
+    await scenario.employee.save()
+
+    const intruderEmail = `no-empid.${scenario.seed}@example.com`
+    const password = 'Passw0rd!'
+    await EmpData.create({
+      id: await nextId('emp_data'),
+      email: intruderEmail,
+      coId: scenario.employee.coId!,
+      firstName: 'NoEmpId',
+      lastName: 'User',
+      empId: null,
+      mgrId: null,
+      fnroleId: null,
+    })
+    await User.create({
+      id: await nextId('users'),
+      approleId: scenario.employee.approleId,
+      coId: scenario.employee.coId,
+      fnroleId: null,
+      firstName: 'NoEmpId',
+      lastName: 'User',
+      email: intruderEmail,
+      password,
+      empId: null,
+      mgrId: null,
+      mustChangePassword: false,
+    })
+    const intruderClient = await login(intruderEmail, password)
+    const employeeId = scenario.employee.id
+
+    await assertStatus(
+      intruderClient.request(`/api/development-plan/stage/1?userId=${employeeId}`),
+      403
+    )
+    await assertStatus(
+      intruderClient.request(
+        '/api/development-plan/stage/1',
+        postJson({ userId: employeeId, selectedSkillIds: [scenario.ksThreeId] })
+      ),
+      403
+    )
+    await assertStatus(
+      intruderClient.request(
+        '/api/development-plan/finalize',
+        postJson({ userId: employeeId, isManager: true })
+      ),
+      403
+    )
+    await assertStatus(
+      intruderClient.request(`/api/development-plan/export?userId=${employeeId}`),
+      403
+    )
+
+    const team = await assertStatus(
+      intruderClient.request('/api/development-plan/team-members'),
+      200
+    )
+    const teamPayload = (await team.json()) as { data: Array<{ id: number }> }
+    assert.deepEqual(teamPayload.data, [])
+
+    const plan = await latestPlanFor(employeeId)
+    assert.notEqual(plan.managerStatus, 'approved')
+  })
+
   test('reminder sequences and csv export use readable values and formatted dates', async ({
     assert,
   }) => {
