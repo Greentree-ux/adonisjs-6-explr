@@ -139,7 +139,7 @@ services:
       db:
         condition: service_healthy
 
-    # No curl or wget in node:22-bookworm-slim, and adding one to the image for
+    # No curl or wget in node:24-bookworm-slim, and adding one to the image for
     # this would be a needless dependency — Node 22 has global fetch.
     healthcheck:
       test:

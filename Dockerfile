@@ -21,9 +21,9 @@
 # =============================================================================
 
 # Pinned to the major version the repo declares in .nvmrc and in both
-# "engines" ranges (>=22.12 <23). Both .npmrc files set engine-strict=true, so
+# "engines" ranges (>=24 <25). Both .npmrc files set engine-strict=true, so
 # a wrong base image fails at `npm ci` here rather than at boot on the server.
-ARG NODE_IMAGE=node:22-bookworm-slim
+ARG NODE_IMAGE=node:24-bookworm-slim
 
 
 # -----------------------------------------------------------------------------

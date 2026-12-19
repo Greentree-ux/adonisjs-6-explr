@@ -1148,7 +1148,28 @@ apply** to this API + Angular app. What does is listed per task below.
 upgraded image, and Phase 6 does not start on v7 until it passes. If the upgrade stalls, the
 v6 work on `deploy-prep` remains deployable unchanged.
 
-- [ ] **T5b.1 — Branch and move the toolchain to Node 24.** Branch `adonis-v7` off
+- [x] **T5b.1 — Branch and move the toolchain to Node 24.** ✅ Done 2026-12-19. Branch
+  `adonis-v7` created. Node **24.24.0** (latest LTS, "Krypton") installed through **nvm**
+  rather than replacing the system NodeSource 22 — `/usr/bin/node` is still 22.22.2, reachable
+  for the v6 `deploy-prep` branch with `nvm use system`. `.nvmrc` pinned to `24.24.0`, both
+  `engines` set to `>=24 <25` (plus the root lockfile's copy), Dockerfile `NODE_IMAGE` →
+  `node:24-bookworm-slim`, two comments updated. `@types/node` deferred to T5b.2 with the rest
+  of the dependency changes.
+  Verified: both `npm ci`s pass from clean on 24.24.0 under `engine-strict` — **the root one
+  too**, so the v6 packages tolerate Node 24 — and `web`'s `npm run build` succeeds (only the
+  pre-existing `fnfnroles-show.scss` budget warning).
+  Machine-level changes, outside the repo: `prefix=~/.npm-global` removed from `~/.npmrc` (nvm
+  refuses to run with it) and the `~/.npm-global/bin` PATH line in `~/.bashrc` commented out;
+  backups at `~/.npmrc.bak-20261219` and `~/.bashrc.bak-20261219`. Angular CLI 21.0.4, Claude
+  Code 2.1.274 and Copilot reinstalled globally under nvm at the same versions; nvm default is
+  24.24.0. `~/.npm-global` is left on disk as a fallback.
+  ⚠️ **Finding for T5b.5: npm 11.21 (bundled with Node 24.24) skips dependency install scripts
+  unless approved** (`allowScripts`). Locally it skipped `esbuild` (web — the build still works,
+  esbuild resolves its platform binary from optional dependencies) and `@swc/core` (root —
+  removed in T5b.2 anyway). The `node:24` image ships the same npm, so the Docker build must be
+  watched for the same thing; if a package genuinely needs its script, approve it in the
+  project `.npmrc` rather than disabling the check.
+  Original task: Branch `adonis-v7` off
   `deploy-prep`. Install Node 24 locally — the machine runs Node 22.22.2 from the NodeSource apt
   repo (`/usr/bin/node`), whose source is currently disabled (`nodesource.list.distUpgrade`), so
   this needs sudo. Then move every place T1.1 pinned 22: `.nvmrc`, `engines` in **both**
