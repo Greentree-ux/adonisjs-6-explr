@@ -1541,7 +1541,64 @@ v6 work on `deploy-prep` remains deployable unchanged.
 Only now does a remote machine enter the picture, and only as a host for an artifact that has
 already been proven.
 
-- [ ] **T6.1 — Provision the host and lock it down.** A small Linux VM with Docker Engine;
+- [x] **T6.1 — Provision the host and lock it down.** ✅ Done 2026-12-21. Host
+  `vmi3639565` at **13.140.57.195** — Ubuntu 24.04.5 LTS, x86_64, 4 vCPU, 7.8 GB RAM, 96 GB
+  disk. Reach it with **`ssh fcm`** (alias in the developer's `~/.ssh/config` → `deploy@`,
+  key `~/.ssh/id_ed25519`, ed25519, passphrase-protected, fingerprint
+  `SHA256:wce6yYm6g9V27A5GA3rCLIvwhIu2GLQAwEOAhG3KRJw`, held in the desktop's GNOME Keyring
+  agent).
+
+  **As found:** not a blank machine — up 8 weeks with 3 newer kernels and `libc6` installed
+  but not running, 38 further updates pending, `ufw` inactive, no Docker, a locked `ubuntu`
+  sudoer, only `sshd` listening publicly.
+  ⚠️ **Password SSH login was open to the internet, root included.** Two cloud-image drop-ins
+  disagree — `50-cloud-init.conf` says `PasswordAuthentication yes`, `60-cloudimg-settings.conf`
+  says `no` — and sshd keeps the **first** value it reads. The retained auth logs (22 Nov →
+  21 Dec) show **214,184 failed password attempts from 2,200 IPs** and **no accepted login
+  except the developer's** (103.47.153.161); `last` (wtmp) shows only one other root login
+  ever, 106.215.180.181 on 6 Oct, the provisioning day — **confirmed by the developer as the
+  hosting provider**. No unknown keys, users, crontabs or services were found.
+
+  **Done, in order, each verified before the next:**
+  1. **Passwords off first.** `/etc/ssh/sshd_config.d/00-hardening.conf` — named `00-` so it
+     is read before the cloud-init file — sets `PasswordAuthentication no`,
+     `KbdInteractiveAuthentication no`. `sshd -t`, reload; a password-only attempt now gets
+     `Permission denied (publickey)`.
+  2. **Fully patched.** 38 updates applied (`--force-confold`, so local SSH config is kept),
+     then one reboot onto **6.8.0-155**; nothing pending afterwards; hardening survived it.
+  3. **`deploy` user** (uid 1001): password locked, the developer's key only, `sudo` group,
+     `/etc/sudoers.d/90-deploy` → `NOPASSWD:ALL` (developer's choice — the passphrase-protected
+     key is the gate, and it lets admin steps run over SSH). Proven in a fresh session
+     (login + `sudo -n`) **before** root was shut out.
+  4. **Root and everyone else shut out.** Same file now also `PermitRootLogin no` and
+     `AllowUsers deploy`, applied *through* `deploy`'s sudo. Root by key →
+     `Permission denied (publickey)`; `deploy` by key → OK.
+  5. **Firewall:** `ufw` default deny incoming / allow outgoing; allow 22/tcp, 80/tcp,
+     443/tcp, 443/udp (HTTP/3), v4 and v6; enabled at boot; SSH re-verified through it.
+  6. **Automatic security updates:** `unattended-upgrades` was already installed, enabled,
+     active and ran today — daily, security + ESM origins. ⚠️ **It never reboots**
+     (`Automatic-Reboot` unset), which is exactly how 8 weeks of kernels piled up. Left as is
+     for now: enabling it means brief unannounced downtime. Decide before cutover (Phase 7).
+  7. **Docker Engine 29.10.2 + Compose 5.8.1** from Docker's own apt repo (signing key
+     `9DC8 5822 9FC7 DD38 854A E2D8 8D81 803C 0EBF CD88`, Docker's published fingerprint), not
+     Ubuntu's `docker.io`. `docker` and `containerd` enabled at boot; `deploy` in the `docker`
+     group. **`/etc/docker/daemon.json` rotates container logs (`json-file`, 10 MB × 5)** — this
+     is T7.3's log-rotation item, done now because it applies only to containers created
+     after it is set.
+
+  *Done when:* the host runs `docker compose` and exposes nothing else. — both:
+  - A throwaway Compose project ran `hello-world` **as `deploy`, without `sudo`**, exit 0;
+    removed afterwards (0 containers, 0 images left).
+  - On the host only `sshd` listens on a public address. **Probed from outside** (bash
+    `/dev/tcp`): 22 open; 80 and 443 *closed* (allowed, nothing listening until Caddy);
+    3333, 5432, 2375/2376, 8080, 8443, 25, 53, 111, 3306, 6379, 8025, 9000 all *filtered*.
+  - ⚠️ **For T6.2 onward: Docker bypasses `ufw` for published ports** — it writes its own
+    iptables rules. That is harmless here only because `compose.yaml` publishes 80/443 and
+    nothing else; **never add a `ports:` entry to `db` or `app`**, or it is exposed to the
+    internet whatever `ufw status` says.
+  - The provider's own (cloud) firewall, if it has one, was not visible from the host.
+
+  Original task: A small Linux VM with Docker Engine;
   firewall open on 80, 443 and SSH only; key-based SSH with password auth disabled; automatic
   security updates.
   *Done when:* the host runs `docker compose` and exposes nothing else.
