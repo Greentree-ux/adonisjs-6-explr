@@ -1603,7 +1603,31 @@ already been proven.
   security updates.
   *Done when:* the host runs `docker compose` and exposes nothing else.
 
-- [ ] **T6.2 — Point DNS at the host and terminate TLS.** ⚠️ *breaks login.* An A record for the
+- [x] **T6.2 — Point DNS at the host and terminate TLS.** ✅ Done 2026-12-23. Hostname
+  **`evolve-lift.com`** (DNS at Hostinger, nameservers `*.dns-parking.com`).
+  - **DNS.** A `13.140.57.195`, TTL 60 (lowered from 14400 for the move; raise it once live).
+    No AAAA and no CAA, so nothing steers validation elsewhere or forbids Let's Encrypt.
+    `www` is a CNAME to the apex. Checked authoritatively and via 1.1.1.1 and 8.8.8.8.
+  - **TLS via a placeholder Caddy**, since the app cannot run before T6.3's `.env` exists:
+    container `caddy-placeholder` (`caddy:2-alpine`, `--restart unless-stopped`) with
+    `~/caddy-placeholder/Caddyfile` on the host — `admin off`, the apex answers a fixed
+    "HTTPS is working" text, `www` 301-redirects to the apex keeping the path/query.
+    It mounts **`fcm_caddy_data` / `fcm_caddy_config`, the exact volumes Compose project `fcm`
+    uses**, so the issued certificate and ACME account are reused at cutover rather than
+    re-requested (keeps clear of Let's Encrypt rate limits).
+  - **Certificates:** Let's Encrypt (`YE2`), `CN=evolve-lift.com`, valid to 2027-03-23, plus
+    one for `www`. No ACME email set — Let's Encrypt stopped sending expiry emails in 2025, and
+    Caddy renews on its own; renewal health is a monitoring job (Phase 7), not an inbox.
+  - **Verified from outside:** `http://` → 308 to `https://`; `https://` 200 over HTTP/2,
+    certificate chain verifies; `www` (http and https) lands on the apex. Port probe:
+    22/80/443 open; 3333, 5432, 2019, 8080 closed/filtered — unchanged apart from 80/443.
+  - Added `/etc/sysctl.d/90-udp-buffers.conf` (`net.core.{r,w}mem_max=7500000`) — Caddy's
+    HTTP/3 (quic-go) warned the default UDP buffers were too small.
+  - ⚠️ **At cutover (Phase 7):** `docker rm -f caddy-placeholder` first (it holds 80/443),
+    then start the stack with `CADDY_SITE_ADDRESS=evolve-lift.com`. **The repo `Caddyfile`
+    has no `www` block** — add one (or accept that `www` stops working) before cutover.
+
+  Original task: ⚠️ *breaks login.* An A record for the
   chosen hostname, then Caddy issuing a certificate automatically. HTTPS is not optional:
   `secure: app.inProduction` on the session cookie means that over plain HTTP the browser will
   not return it, and nobody can log in.
