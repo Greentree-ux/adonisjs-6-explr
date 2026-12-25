@@ -1633,7 +1633,35 @@ already been proven.
   not return it, and nobody can log in.
   *Done when:* the site loads over HTTPS with a valid certificate and HTTP redirects to it.
 
-- [ ] **T6.3 — Place secrets on the server only.** The production `.env` lives on the host with
+- [x] **T6.3 — Place secrets on the server only.** ✅ Done 2026-12-23, **except SMTP** (below).
+  - **Code on the host:** `~/fcm` is a clone of the public repo over HTTPS (branch
+    `deploy-prep`, at `cfa5c38`). No deploy key is needed while the repo is public.
+  - **`~/fcm/.env`** was built *on the server* from `.env.production.example` under `umask 077`
+    (mode `600`, owner `deploy`; git reports it as ignored). The secrets were generated there
+    with `openssl rand` and have never been printed, copied off the host, or seen in chat:
+    `APP_KEY` (32 alphanumeric chars, fresh — not the dev key) and `DB_PASSWORD` (40 chars).
+    Also set: `DB_HOST=db`, `DB_USER=fcm`, `DB_DATABASE=fcm`, `APP_URL=https://evolve-lift.com`,
+    `MAIL_FROM_NAME`, and `CADDY_SITE_ADDRESS=evolve-lift.com` (the latter is read by Compose
+    for interpolation only). `docker compose config --quiet` passes and resolves all of them.
+  - ⚠️ **Still blank: `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM_ADDRESS`.**
+    No real relay exists yet; dev and the local stack only ever used Mailpit. `SMTP_HOST` is
+    required, so **the app will not boot until a relay is chosen and filled in** — the owner
+    should type these on the host themselves (`ssh -t fcm nano ~/fcm/.env`). The from address
+    must be on a domain the relay has verified (SPF/DKIM for `evolve-lift.com`).
+  - `DB_USER` currently doubles as `POSTGRES_USER`, so it is a superuser. Splitting out a
+    non-superuser app role is **T6.4**.
+  - **Image audit** (`fcm-app:local`, filesystem exported and searched): no `.env*`, key,
+    `.pem` or dump files; neither the dev `APP_KEY` nor the `.env.docker` DB password appears
+    in any file; image `Config.Env` holds only non-secret defaults (`NODE_ENV`, `TZ`, `HOST`,
+    `PORT`). `.dockerignore` excludes `.env*`, so a build on the server cannot copy it in.
+  - **History audit (all branches; the repo is PUBLIC):** the only env files ever added are the
+    two `*.example` templates; no private-key blocks; the local `APP_KEY`s and DB password
+    appear in no commit. Committed literal passwords are test fixtures (`Passw0rd!`) and the
+    bootstrap seeder's `Change@Me123` (forced change on first login). **None of the 16 real
+    users' password hashes matches either** (checked by verifying the hashes locally), so the
+    data going to production has no account with a publicly known password.
+
+  Original task: The production `.env` lives on the host with
   restrictive permissions, never in the image or the repository: `APP_KEY`, database password,
   SMTP credentials.
   *Done when:* the image contains no secret and `git log` shows none was ever committed.
