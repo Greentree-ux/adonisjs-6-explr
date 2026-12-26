@@ -1633,7 +1633,7 @@ already been proven.
   not return it, and nobody can log in.
   *Done when:* the site loads over HTTPS with a valid certificate and HTTP redirects to it.
 
-- [x] **T6.3 — Place secrets on the server only.** ✅ Done 2026-12-23, **except SMTP** (below).
+- [x] **T6.3 — Place secrets on the server only.** ✅ Done 2026-12-23 (mail relay added 2026-12-26).
   - **Code on the host:** `~/fcm` is a clone of the public repo over HTTPS (branch
     `deploy-prep`, at `cfa5c38`). No deploy key is needed while the repo is public.
   - **`~/fcm/.env`** was built *on the server* from `.env.production.example` under `umask 077`
@@ -1643,11 +1643,30 @@ already been proven.
     Also set: `DB_HOST=db`, `DB_USER=fcm`, `DB_DATABASE=fcm`, `APP_URL=https://evolve-lift.com`,
     `MAIL_FROM_NAME`, and `CADDY_SITE_ADDRESS=evolve-lift.com` (the latter is read by Compose
     for interpolation only). `docker compose config --quiet` passes and resolves all of them.
-  - ⚠️ **Still blank: `SMTP_HOST`, `SMTP_USERNAME`, `SMTP_PASSWORD`, `MAIL_FROM_ADDRESS`.**
-    No real relay exists yet; dev and the local stack only ever used Mailpit. `SMTP_HOST` is
-    required, so **the app will not boot until a relay is chosen and filled in** — the owner
-    should type these on the host themselves (`ssh -t fcm nano ~/fcm/.env`). The from address
-    must be on a domain the relay has verified (SPF/DKIM for `evolve-lift.com`).
+  - **Outgoing mail — Google Workspace SMTP relay** (added 2026-12-26). Chosen to avoid buying a
+    mailbox before launch: the owner's existing Workspace sends for the app.
+    - `.env`: `SMTP_HOST=smtp-relay.gmail.com`, `SMTP_PORT=587` (STARTTLS; the mail config
+      does not support 465), `SMTP_USERNAME`/`SMTP_PASSWORD` **blank on purpose** — the relay
+      authenticates by **source IP 13.140.57.195**, so no mail credential exists on the host.
+      `MAIL_FROM_ADDRESS=messagefrom@evolve-lift.com`, `MAIL_FROM_NAME=Evolve Lift`.
+      Backup taken first: `~/fcm/.env.bak-20261225-104131` (mode 600).
+    - **Workspace:** `evolve-lift.com` added as a *secondary* domain (not an alias domain, which
+      would mirror every user); `messagefrom@` is an alternate address on the owner's account, so
+      replies and bounces land in their inbox. SMTP relay allows the server IP, own domains only.
+    - **DNS at Hostinger** — Hostinger's "no mail" defaults (`MX 0 .`, `v=spf1 -all`,
+      DMARC `p=reject`) made any `@evolve-lift.com` mail undeliverable; now: Google site
+      verification TXT, `MX 1 smtp.google.com`, `v=spf1 include:_spf.google.com ~all`,
+      DKIM at `google._domainkey`, DMARC `p=none` (tighten to `quarantine` once reports pass).
+    - ⚠️ **IPv6 gotcha:** the *host* reaches Google over IPv6 (`2400:d321:2363:9565::1`), which
+      the relay rejects because only the IPv4 address is allowlisted. Containers on Docker's
+      default network have no IPv6 route and egress via IPv4, so the app is unaffected — but
+      tests run from the host must force IPv4 (`openssl s_client -4`), or add the IPv6 address.
+    - A container-style random EHLO hostname is accepted, so `config/mail.ts` needs no `name`.
+    - **Verified:** relay probe from the host accepted `messagefrom@evolve-lift.com` (it was
+      rejected until the domain was added to Workspace); a real test message sent from the host
+      via the relay **arrived in the owner's inbox** on 2026-12-26. This proves relay, domain and
+      DNS — not the app's own mail code, which is first exercised after cutover (send one
+      invitation or password reset as a smoke test).
   - `DB_USER` currently doubles as `POSTGRES_USER`, so it is a superuser. Splitting out a
     non-superuser app role is **T6.4**.
   - **Image audit** (`fcm-app:local`, filesystem exported and searched): no `.env*`, key,
