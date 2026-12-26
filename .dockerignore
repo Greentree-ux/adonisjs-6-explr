@@ -36,6 +36,8 @@ tmp
 # ---------------------------------------------------------------------------
 .env
 .env.docker
+.env.db
+.env.docker.db
 .env.local
 .env.production.local
 .env.development.local

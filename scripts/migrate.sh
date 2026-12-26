@@ -119,6 +119,11 @@ echo
 # Read the credentials from the running container rather than parsing the env
 # file. It is authoritative, and it sidesteps dotenv syntax the shell would
 # read differently from Compose.
+#
+# This is the SUPERUSER (from .env.db, T6.4), used here only for the dump and
+# the read-only count queries, over the container's unix socket — the only way
+# it is accepted. The migrations themselves run in the app container as the
+# app's own non-superuser DB_USER, so every object they create is owned by it.
 DB_USER="$(docker exec "$container" printenv POSTGRES_USER)"
 DB_NAME="$(docker exec "$container" printenv POSTGRES_DB)"
 echo "database '$DB_NAME' as '$DB_USER' is ready"

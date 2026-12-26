@@ -1649,7 +1649,7 @@ already been proven.
       does not support 465), `SMTP_USERNAME`/`SMTP_PASSWORD` **blank on purpose** — the relay
       authenticates by **source IP 13.140.57.195**, so no mail credential exists on the host.
       `MAIL_FROM_ADDRESS=messagefrom@evolve-lift.com`, `MAIL_FROM_NAME=Evolve Lift`.
-      Backup taken first: `~/fcm/.env.bak-20261225-104131` (mode 600).
+      Backup taken first, now at `~/env-backups/.env.bak-20261225-104131` (dir 700, file 600 — moved out of the clone, where git did not ignore it).
     - **Workspace:** `evolve-lift.com` added as a *secondary* domain (not an alias domain, which
       would mirror every user); `messagefrom@` is an alternate address on the owner's account, so
       replies and bounces land in their inbox. SMTP relay allows the server IP, own domains only.
@@ -1685,7 +1685,56 @@ already been proven.
   SMTP credentials.
   *Done when:* the image contains no secret and `git log` shows none was ever committed.
 
-- [ ] **T6.4 — Choose managed or containerized Postgres.** Either is defensible — managed gives
+- [ ] **T6.4 — Choose managed or containerized Postgres.** 🟡 Implemented and verified locally
+  2026-12-26; **server start pending** the push of these changes (last bullet).
+  - **Decision: containerised Postgres 16 on the host.** The database is 12 MB (largest
+    table 330 rows) on a 4 vCPU / 7.8 GB RAM / 91 GB-free SSD host — even ×1000 growth fits.
+    Managed would add ~$15–30/month, a second provider (this host's provider has no managed
+    Postgres), and DB traffic over the public internet, for nothing the app needs yet. The
+    owner expects significant data growth: what that raises is the **loss window**, not
+    capacity — handled by T7.2 (nightly off-host dumps) and, once data entry is heavy,
+    continuous WAL archiving (pgBackRest / WAL-G) plus provider snapshots. Revisit managed
+    if an uptime guarantee, multiple app servers, or hands-off PITR is needed; moving is one
+    dump/restore plus `DB_HOST`.
+  - **"Over TLS" dropped from the done-when**: app and database share the host's private
+    Docker network and 5432 is never published; TLS only matters for a remote database.
+  - **Two roles:**
+    - `DB_USER` (app; `fcm` on the server) — LOGIN only: not SUPERUSER, CREATEDB,
+      CREATEROLE, REPLICATION or BYPASSRLS. **Owns `DB_DATABASE`**, which is exactly what
+      migrations and pg-boss need (no migration uses extensions or role/ownership DDL, and
+      the real dump contains none), and it cannot connect to the `postgres` database.
+    - `POSTGRES_USER` (superuser; `fcm_admin`) — in **`.env.db`**, read *only* by the `db`
+      service via `env_file`. Not in `.env`, because the app loads all of `.env` into its
+      environment. Template `.env.db.example`; locally `.env.docker.db` via
+      `DB_ADMIN_ENV_FILE` in `.env.docker`. Both files git- and docker-ignored.
+  - **`docker/postgres/initdb/10-app-role.sh`** (mounted at `/docker-entrypoint-initdb.d`,
+    runs on an empty volume only; idempotent for manual re-runs / password rotation): creates
+    the app role from the app's own `DB_USER`/`DB_PASSWORD`, re-asserts its NO-attributes,
+    makes it database owner, revokes `CONNECT` on `postgres` from PUBLIC, and inserts
+    `host all "<superuser>" all reject` ahead of the image's catch-all in `pg_hba.conf` —
+    **the superuser works only over the socket inside the container.** Values are passed as
+    psql variables and quoted with `format(%I/%L)`; refuses to run if DB_USER equals the
+    superuser.
+  - `scripts/migrate.sh` unchanged in behaviour: dump + count queries as the superuser over
+    the socket; migrations in the app container as the app role. README gained a
+    "Database roles" section with the **restore-as-app-role** procedure Phase 7 will use.
+  - **Verified locally on an empty volume:** init script ran; roles as above; from a
+    separate container on the Compose network the app role connects (super=false), the
+    superuser is **rejected by pg_hba**, the app role is refused `CONNECT` to `postgres`,
+    `CREATE ROLE`, `CREATE DATABASE` and `COPY … TO PROGRAM`, but can create a schema and
+    table. The app container's environment contains no superuser credential.
+    *Test A* (fresh): `migrate.sh` 0→55 as the app role, seeder, stack up, HTTPS login via
+    Caddy 200, `/api/auth/me` 200, pg-boss created its schema and the worker started.
+    *Test B* (real data, the cutover path): DB recreated owned by the app role,
+    `pg_restore --no-owner --no-privileges` as the app role exit 0, **all 44 tables/matviews
+    match the source row-for-row** (users 16, emp_data 106, tasksets 400), 0 relations or
+    pgboss functions owned by anyone else, `migrate.sh` 55/55, app healthy, worker started.
+    Local stack, volumes and test dumps removed afterwards.
+  - **Server:** `~/fcm/.env.db` generated on the host (mode 600, `fcm_admin`, 40-char
+    password never displayed). ⏳ After pushing, `git pull` in `~/fcm`, then
+    `docker compose up -d db` and repeat the role/pg_hba checks there.
+
+  Original task: Either is defensible — managed gives
   backups and patching, containerized keeps the stack self-contained. Pin major version 16 in
   both cases; if managed, confirm the provider permits the `pgboss` schema and the extensions
   the migrations use.

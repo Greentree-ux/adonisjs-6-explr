@@ -19,6 +19,11 @@ tmp
 # without disturbing the development .env.
 .env.docker
 
+# Postgres superuser credentials for the db container (T6.4); .env.db.example
+# is the template and stays tracked.
+.env.db
+.env.docker.db
+
 # Angular build output.
 #
 # The whole directory is generated: web/angular.json sets outputPath.base to

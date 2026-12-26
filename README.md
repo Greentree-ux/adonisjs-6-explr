@@ -126,6 +126,52 @@ and the application would then start against an empty schema. Worse, it starts
 *healthily*: the container healthcheck serves the SPA without touching the
 database. Never run the bare command; use the script.
 
+### Database roles
+
+The containerised database has two roles, and the application uses only one:
+
+| Role | Defined in | Rights | Used by |
+|---|---|---|---|
+| `DB_USER` (app) | `.env` | login only; **owns `DB_DATABASE`** — no superuser, CREATEDB, CREATEROLE | the app, migrations, pg-boss |
+| `POSTGRES_USER` (superuser) | `.env.db` (template `.env.db.example`) | everything | maintenance and backups, via `docker compose exec db` only |
+
+The superuser's file is read only by the `db` container — the app loads all of
+`.env` into its environment, so it must not hold the superuser password. On an
+empty volume, `docker/postgres/initdb/10-app-role.sh` creates the app role from
+the app's own `DB_USER`/`DB_PASSWORD` and makes it the database owner, and
+rejects the superuser on every TCP connection: it works only over the socket
+inside the container. The script is idempotent; re-run it to rotate the app
+password after changing `DB_PASSWORD`:
+
+```bash
+docker compose exec db bash /docker-entrypoint-initdb.d/10-app-role.sh
+```
+
+A superuser shell:
+
+```bash
+docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
+```
+
+**Restoring a dump** — restore *as the app role*, discarding the dump's own
+owners and grants, so every object ends up owned by the role the app runs as.
+With the app stopped:
+
+```bash
+docker compose stop app
+docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 \
+  -c "DROP DATABASE \"$POSTGRES_DB\" WITH (FORCE)" \
+  -c "CREATE DATABASE \"$POSTGRES_DB\" OWNER \"$APP_DB_USER\""'
+docker compose exec -T db sh -c 'pg_restore -U "$APP_DB_USER" -d "$POSTGRES_DB" \
+  --no-owner --no-privileges --exit-on-error' < backups/<file>.dump
+./scripts/migrate.sh        # verifies the migration count; applies any newer ones
+docker compose up -d
+```
+
+Verified 2026-12-26 with the real data: all 44 tables and materialized views
+matched the source row-for-row, no object was left owned by anyone else, and
+the app and pg-boss worker started.
+
 ### Rolling back
 
 **`node ace migration:rollback` is not the rollback procedure.** On a fresh

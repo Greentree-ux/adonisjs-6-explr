@@ -21,9 +21,11 @@
 #   cp .env.production.example .env.docker      # then fill it in, including:
 #     ENV_FILE=.env.docker                      # so the app container reads it too
 #     DB_HOST=db                                # the service name below
+#     DB_ADMIN_ENV_FILE=.env.docker.db          # superuser file, see the db service
 #     CADDY_HTTP_PORT=8080                      # avoid privileged/occupied ports
 #     CADDY_HTTPS_PORT=8443
 #
+#   cp .env.db.example .env.docker.db           # then fill in the superuser
 #   docker compose --env-file .env.docker up -d
 #
 # Two mechanisms are in play and they are genuinely separate: --env-file sets
@@ -31,7 +33,7 @@
 # variables inside the app container. ENV_FILE ties them together so one flag
 # is enough.
 #
-# .env.docker is excluded from git and from the Docker build context.
+# .env.docker and .env.docker.db are excluded from git and the build context.
 #
 # One wrinkle when the published ports are not 80/443: Caddy's automatic
 # HTTP->HTTPS redirect names the canonical port, so http://localhost:8080/
@@ -50,21 +52,35 @@ services:
   # internal migrations; a different major would put those on a path this
   # database has not taken. The development machine is on 16.15.
   #
-  # Skip this service entirely if you choose managed Postgres (T6.4) — point
-  # DB_HOST at the provider and drop the depends_on block below.
+  # Containerised rather than managed: decided in T6.4. To move to managed
+  # Postgres later, restore a dump there, point DB_HOST at the provider, and
+  # drop this service and the app's depends_on block.
   # ---------------------------------------------------------------------------
   db:
     image: postgres:16
     restart: unless-stopped
 
-    # Single source of truth: the app's DB_* variables also configure the
-    # server, so the two cannot drift into "password authentication failed".
+    # Two roles, two files (T6.4).
+    #
+    # The SUPERUSER (POSTGRES_USER / POSTGRES_PASSWORD) comes from .env.db,
+    # which only this service reads. It must not live in .env: the app service
+    # loads the whole of .env into its environment, so anything there is one
+    # compromised app process away from being read. Template:
+    # .env.db.example. Locally, set DB_ADMIN_ENV_FILE in .env.docker.
+    #
+    # The APPLICATION role is the app's own DB_USER / DB_PASSWORD, handed to
+    # docker/postgres/initdb/10-app-role.sh, which creates it on first start
+    # as a non-superuser that owns DB_DATABASE. Same variables as the app reads,
+    # so the two cannot drift into "password authentication failed".
+    #
     # ":?" makes a missing value fail before anything starts, rather than
     # silently creating a database nobody meant.
+    env_file:
+      - ${DB_ADMIN_ENV_FILE:-.env.db}
     environment:
-      POSTGRES_USER: ${DB_USER:?DB_USER must be set (see .env.production.example)}
-      POSTGRES_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set (see .env.production.example)}
       POSTGRES_DB: ${DB_DATABASE:?DB_DATABASE must be set (see .env.production.example)}
+      APP_DB_USER: ${DB_USER:?DB_USER must be set (see .env.production.example)}
+      APP_DB_PASSWORD: ${DB_PASSWORD:?DB_PASSWORD must be set (see .env.production.example)}
       TZ: UTC
       PGTZ: UTC
 
@@ -83,6 +99,9 @@ services:
 
     volumes:
       - pgdata:/var/lib/postgresql/data
+      # Runs once, on an empty volume only. Re-run by hand (idempotent):
+      #   docker compose exec db bash /docker-entrypoint-initdb.d/10-app-role.sh
+      - ./docker/postgres/initdb:/docker-entrypoint-initdb.d:ro
 
     # -h 127.0.0.1 is load-bearing, not decoration. During first-run
     # initialisation the postgres entrypoint starts a TEMPORARY server for the
@@ -100,8 +119,9 @@ services:
 
     # Deliberately not published. The app reaches it over the Compose network,
     # and publishing 5432 would collide with the development Postgres on the
-    # host. Reach it for maintenance with:
-    #   docker compose exec db psql -U "$DB_USER" -d "$DB_DATABASE"
+    # host. Reach it for maintenance with (superuser, over the socket — the
+    # only way it is accepted):
+    #   docker compose exec db sh -c 'psql -U "$POSTGRES_USER" -d "$POSTGRES_DB"'
 
   # ---------------------------------------------------------------------------
   # The application (T4.1's Dockerfile).
