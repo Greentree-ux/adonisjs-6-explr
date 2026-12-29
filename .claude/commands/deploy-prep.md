@@ -1685,8 +1685,8 @@ already been proven.
   SMTP credentials.
   *Done when:* the image contains no secret and `git log` shows none was ever committed.
 
-- [ ] **T6.4 — Choose managed or containerized Postgres.** 🟡 Implemented and verified locally
-  2026-12-26; **server start pending** the push of these changes (last bullet).
+- [x] **T6.4 — Choose managed or containerized Postgres.** ✅ Done 2026-12-26 — verified
+  locally and on the server (last bullet).
   - **Decision: containerised Postgres 16 on the host.** The database is 12 MB (largest
     table 330 rows) on a 4 vCPU / 7.8 GB RAM / 91 GB-free SSD host — even ×1000 growth fits.
     Managed would add ~$15–30/month, a second provider (this host's provider has no managed
@@ -1731,8 +1731,14 @@ already been proven.
     pgboss functions owned by anyone else, `migrate.sh` 55/55, app healthy, worker started.
     Local stack, volumes and test dumps removed afterwards.
   - **Server:** `~/fcm/.env.db` generated on the host (mode 600, `fcm_admin`, 40-char
-    password never displayed). ⏳ After pushing, `git pull` in `~/fcm`, then
-    `docker compose up -d db` and repeat the role/pg_hba checks there.
+    password never displayed). Pulled `1449021` into `~/fcm` (`.env` and `.env.db` both
+    git-ignored there) and ran `docker compose up -d db` on an empty volume: init script ran;
+    Postgres 16.16; `fcm` has no attributes and owns `fcm`; `fcm_admin` is superuser and
+    **rejected by pg_hba over TCP**; from a container on `fcm_default` the app role connects
+    (super=false), is refused `CONNECT` to `postgres` and `CREATE ROLE`, and can create a
+    schema and table. 5432 is not published, and probed from outside it is closed/filtered.
+    **The `db` container is left running with an empty `fcm` database** — the real data is
+    restored into it at cutover (README, "Restoring a dump"); the app is not started yet.
 
   Original task: Either is defensible — managed gives
   backups and patching, containerized keeps the stack self-contained. Pin major version 16 in
@@ -1765,6 +1771,71 @@ substantial manual work and exists in exactly one place.
   `latest`, so rollback is redeploying the previous tag plus, if a migration ran, restoring the
   pre-upgrade dump. One page in the README.
   *Done when:* the procedure is written and the previous tag is known to still exist.
+
+### Reviewer launch (added 2026-12-27) — status and pending tasks
+
+**Goal:** open the app at `https://evolve-lift.com` to a *small* number of critics and
+potential customers for feedback on features and look and feel, while Phase 7 continues.
+
+**Decisions (owner, 2026-12-27/29):**
+- Launch with the data as it is — **all three frameworks** (GIS, DNM, Chemical - Trombay) and
+  the company name **Tata Power unchanged**; no anonymisation (few, hand-picked reviewers).
+- **T7.1 decided:** launch now with what is loaded; remaining workbooks come later. ⚠️ Once
+  reviewers have accounts, new workbooks **must be imported into the live database** — the
+  "load locally and restore one dump" path would wipe reviewers' accounts and data.
+- Each reviewer gets their **own invited login** (no shared account). Feedback **by email**
+  (replies to the invitation / to the sender alias reach the owner's inbox). No app change.
+- Postgres stays containerised (T6.4).
+
+**Stage 1 — launch copy of the data. ✅ Done 2026-12-29.** Local scratch database
+**`fcm_launch`** (copy of the dev DB `fcm1`, which is untouched); this is what goes live.
+- Removed the two `@sample.co` logins, their 5 employee records and their 2 development
+  plans (children cascaded; no orphans). Cleared 1 password-reset and 3 invitation tokens.
+  Result: 14 users, 101 employee records, 8 development plans; 3 fns / 400 tasksets / 330
+  skill definitions unchanged.
+- **System admin** moved from `sysadmin@example.com` to the **owner's Workspace address**
+  (both `users` and `emp_data`, one transaction, same account id 11, so history is kept).
+  Password reset to a temporary one, then changed by the owner (forced change honoured).
+  No `example.com` system admin remains.
+- Left in place: the "Sample Co" company row and one `example.com` employee record in it
+  (no logins, no frameworks) — remove if wanted.
+- Preview locally: `DB_DATABASE=fcm_launch PORT=3334 REMINDER_WORKER_ENABLED=false node ace serve`
+  → `http://localhost:3334` (env vars override `.env` for that run only).
+
+**Pending tasks, in order:**
+1. ✅ Owner confirmed login to the launch copy with the new system-admin address (2026-12-29).
+2. **Stage 2 — go live:** add a `www` → apex redirect to the repo `Caddyfile`; build the
+   image on the host from `deploy-prep`; dump `fcm_launch`, copy it to the host, restore *as
+   the app role* (README "Restoring a dump"); `scripts/migrate.sh` (expect 55/55);
+   `docker rm -f caddy-placeholder`, then `docker compose up -d`. Check HTTPS login, the
+   reminder worker, and **create the owner's second address as Tata Power org admin through
+   the app** (Sys Admin screen) — the first real email sent by the app's own code.
+3. **Stage 3 — before inviting anyone:** T7.2 nightly off-host backups + one restore drill
+   (owner to choose where backups are stored), T7.3 uptime monitor + restart check, T7.4
+   version-tagged images and rollback page.
+4. **Stage 4 — invite reviewers** from the org-admin account. Decide reviewers' role first:
+   org admin sees everything; a regular user is limited by Tata Power's `same_location`
+   policy (Chemical - Trombay sits at a different location from GIS/DNM — confirm what a
+   user can see). Check the invitation email invites replies with feedback.
+5. ✅ T6.4 tick and these notes committed and pushed (2026-12-29).
+
+**Known issues — recorded, deliberately not fixed yet:**
+- ⚠️ **Org admins pass as each other's manager.** Org admins and the system admin are all
+  stored with `emp_id = 0` / `mgr_id = 0`, so `isManagerOf` (`subject.mgrId ===
+  manager.empId`) treats any org admin as the manager of every other org admin and the
+  system admin — across companies — in the development planner (view, save, finalize,
+  export). Owner chose not to fix for now. Fix before reviewers get org-admin rights.
+- ⚠️ **Never run `node ace db:seed` against production.** `role_seeder.ts` does
+  `updateOrCreate` on `sysadmin@example.com` with `Change@Me123`, which is published in this
+  public repo: it would create a system admin with a known password. Consider a guard that
+  refuses to seed when `NODE_ENV=production`.
+- The org-admin creation email carries the initial password in plain text (forced change on
+  first login limits it); an invitation-link flow would be better.
+- Earlier follow-ups still open: unattended-upgrades never auto-reboots (decide before
+  cutover); tighten DMARC for `evolve-lift.com` from `p=none` to `p=quarantine` once reports
+  pass; raise the DNS TTL from 60; sequence fixes for `fn_cats` / `ks_cats` / `wlevels`;
+  remove unused `mysql2`; ESLint/Prettier formatting backlog; test suite leaks pg-boss jobs
+  into the dev DB; server does not exit on `EADDRINUSE`.
 
 ---
 
