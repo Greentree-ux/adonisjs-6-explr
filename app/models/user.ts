@@ -83,4 +83,19 @@ export default class User extends compose(BaseModel, AuthFinder) {
   declare fnrole: BelongsTo<typeof FnRole>
 
   static rememberMeTokens = DbRememberMeTokensProvider.forModel(User)
+
+  /**
+   * System admins run the platform and belong to no client company. They need
+   * no emp_data row to sign in, and org admins must never be able to change them.
+   */
+  static sysAdmins() {
+    return this.query().whereHas('approle', (role) => role.where('rName', 'sys_admin'))
+  }
+
+  static async isSysAdminEmail(email: string): Promise<boolean> {
+    const match = await this.sysAdmins()
+      .whereRaw('lower(email) = ?', [email.trim().toLowerCase()])
+      .first()
+    return !!match
+  }
 }

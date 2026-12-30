@@ -64,8 +64,9 @@ export default class AuthController {
     const { email, password, rememberMe } = await request.validateUsing(loginValidator)
 
     // Check email is in the employee data
+    // System admins are not anyone's employee, so they don't depend on that list.
     const allowed = await EmpData.findBy('email', email.trim().toLowerCase())
-    if (!allowed) {
+    if (!allowed && !(await User.isSysAdminEmail(email))) {
       return response.forbidden({
         message: 'This email is not authorized to log in. Contact your Org Admin.',
       })

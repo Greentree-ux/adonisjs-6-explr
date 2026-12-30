@@ -47,6 +47,8 @@ type CsvImportRow = {
   last_role_change?: string
 }
 
+const SYS_ADMIN_PROTECTED = 'System administrators cannot be managed by an Org Admin'
+
 export default class OrgAdminController {
   private learningPeriodService = new LearningPeriodService()
 
@@ -58,7 +60,7 @@ export default class OrgAdminController {
       return response.forbidden({ message: 'Org Admin is not assigned to a company' })
     }
 
-    const employees = await EmpData.query().where('coId', orgAdminCoId).orderBy('email', 'asc')
+    const employees = await this.companyEmployees(orgAdminCoId)
     return response.ok({ data: { empData: employees.map((employee) => this.serializeEmpData(employee)) } })
   }
 
@@ -69,6 +71,10 @@ export default class OrgAdminController {
     }
 
     const data = await request.validateUsing(empDataValidator)
+
+    if (await User.isSysAdminEmail(data.email)) {
+      return response.forbidden({ message: SYS_ADMIN_PROTECTED })
+    }
 
     const existing = await EmpData.findBy('email', data.email.trim().toLowerCase())
     if (existing) {
@@ -187,6 +193,12 @@ export default class OrgAdminController {
         continue
       }
 
+      if (await User.isSysAdminEmail(normalizedEmail)) {
+        results.push({ row: rowNumber, email: normalizedEmail, status: SYS_ADMIN_PROTECTED })
+        skipped += 1
+        continue
+      }
+
       const parsedEmpId = this.parseEmpIdValue(rawRow.emp_id)
       if (rawRow.emp_id && parsedEmpId === null) {
         results.push({ row: rowNumber, email: normalizedEmail, status: 'Invalid emp_id. Use whole numbers only' })
@@ -285,6 +297,14 @@ export default class OrgAdminController {
     }
 
     const data = await request.validateUsing(empDataValidator)
+    // Neither edit a system admin's record, nor turn another record into one.
+    if (
+      (await User.isSysAdminEmail(empData.email)) ||
+      (await User.isSysAdminEmail(data.email))
+    ) {
+      return response.forbidden({ message: SYS_ADMIN_PROTECTED })
+    }
+
     const emailConflict = await EmpData.query()
       .where('email', data.email.trim().toLowerCase())
       .whereNot('id', empData.id)
@@ -335,6 +355,10 @@ export default class OrgAdminController {
       return response.forbidden({ message: 'You cannot remove your own org-admin profile here' })
     }
 
+    if (await User.isSysAdminEmail(empData.email)) {
+      return response.forbidden({ message: SYS_ADMIN_PROTECTED })
+    }
+
     await empData.delete()
     return response.ok({ message: 'Employee record removed' })
   }
@@ -349,6 +373,7 @@ export default class OrgAdminController {
 
     const users = await User.query()
       .where('coId', orgAdminCoId)
+      .whereNotIn('id', User.sysAdmins().select('id'))
       .select('id', 'email', 'firstName', 'lastName', 'empId', 'mgrId')
       .orderBy('firstName', 'asc')
 
@@ -366,6 +391,9 @@ export default class OrgAdminController {
     const user = await User.query().where('id', params.id).where('coId', orgAdminCoId).first()
     if (!user) {
       return response.notFound({ message: 'User not found' })
+    }
+    if (await User.isSysAdminEmail(user.email)) {
+      return response.forbidden({ message: SYS_ADMIN_PROTECTED })
     }
 
     if (mgrId && !(await this.companyHasEmpId(orgAdminCoId, mgrId))) {
@@ -432,7 +460,7 @@ export default class OrgAdminController {
     const registeredEmails = await User.query().where('coId', orgAdminCoId).select('email')
     const emailSet = new Set(registeredEmails.map((u) => u.email.toLowerCase()))
 
-    const employees = await EmpData.query().where('coId', orgAdminCoId).orderBy('email', 'asc')
+    const employees = await this.companyEmployees(orgAdminCoId)
     const unregistered = employees.filter((e) => !emailSet.has(e.email.toLowerCase()))
 
     return response.ok({ data: { empData: unregistered } })
@@ -482,6 +510,9 @@ export default class OrgAdminController {
     const user = await User.query().where('id', params.id).where('coId', orgAdminCoId).first()
     if (!user) {
       return response.notFound({ message: 'User not found' })
+    }
+    if (await User.isSysAdminEmail(user.email)) {
+      return response.forbidden({ message: SYS_ADMIN_PROTECTED })
     }
 
     if (data.fnroleId && !(await this.companyHasFnRole(orgAdminCoId, data.fnroleId))) {
@@ -804,6 +835,16 @@ export default class OrgAdminController {
 
   private getOrgAdminCoId(user: User | null | undefined): number | null {
     return user?.coId ?? null
+  }
+
+  /** The company's employee list, without any system admin. */
+  private async companyEmployees(coId: number): Promise<EmpData[]> {
+    const [employees, sysAdmins] = await Promise.all([
+      EmpData.query().where('coId', coId).orderBy('email', 'asc'),
+      User.sysAdmins(),
+    ])
+    const protectedEmails = new Set(sysAdmins.map((user) => user.email.toLowerCase()))
+    return employees.filter((employee) => !protectedEmails.has(employee.email.toLowerCase()))
   }
 
   private async companyHasEmpId(coId: number, empId: number): Promise<boolean> {
