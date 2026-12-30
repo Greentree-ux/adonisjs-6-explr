@@ -5,7 +5,6 @@ import FnRole from '#models/fn_role'
 import PasswordReset from '#models/password_reset'
 import {
   loginValidator,
-  registerValidator,
   requestPasswordResetValidator,
   resetPasswordValidator,
 } from '#validators/auth'
@@ -16,50 +15,6 @@ import logger from '@adonisjs/core/services/logger'
 import { passwordResetEmail, registrationConfirmedEmail } from '#mails/app_email'
 
 export default class AuthController {
-  async register({ request, response }: HttpContext) {
-    const data = await request.validateUsing(registerValidator)
-
-    // Check email is in the employee data
-    const allowed = await EmpData.findBy('email', data.email.trim().toLowerCase())
-    if (!allowed) {
-      return response.forbidden({
-        message: 'This email is not authorized to register. Contact your Org Admin.',
-      })
-    }
-
-    // Default role = 'user'
-    let approleId = data.approleId ?? null
-    if (!approleId) {
-      const userRole = await AppRole.findBy('rName', 'user')
-      approleId = userRole?.id ?? null
-    }
-
-    const user = await User.create({
-      coId: allowed.coId,
-      email: data.email,
-      password: data.password,
-      firstName: data.firstName,
-      lastName: data.lastName,
-      empId: data.empId,
-      mgrId: data.mgrId,
-      approleId,
-      fnroleId: data.fnroleId,
-      dateOfJoining: allowed.dateOfJoining,
-      lastRoleChange: allowed.lastRoleChange,
-    })
-    return response.created({
-      message: 'User registered successfully',
-      data: {
-        user: {
-          id: user.id,
-          email: user.email,
-          firstName: user.firstName,
-          lastName: user.lastName,
-        },
-      },
-    })
-  }
-
   async login({ request, response, auth }: HttpContext) {
     const { email, password, rememberMe } = await request.validateUsing(loginValidator)
 

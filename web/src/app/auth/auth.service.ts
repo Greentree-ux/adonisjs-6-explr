@@ -24,25 +24,6 @@ interface MeResponse {
   }
 }
 
-interface RegisterData {
-  email: string;
-  password: string;
-  password_confirmation: string;
-  firstName: string;
-  lastName?: string;
-  empId: number;
-  mgrId: number;
-  approleId?: number;
-  fnroleId?: number;
-}
-
-interface RegisterResponse {
-  message: string;
-  data: {
-    user: User;
-  };
-}
-
 @Injectable({
   providedIn: 'root'
 })
@@ -60,10 +41,6 @@ export class AuthService {
         this.currentUserSubject.next(response.data.user)
       })
     )
-  }
-
-  register(data: RegisterData): Observable<RegisterResponse> {
-    return this.http.post<RegisterResponse>('/api/auth/register', data);
   }
 
   logout(): Observable<any> {

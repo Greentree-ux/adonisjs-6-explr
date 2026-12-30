@@ -23,7 +23,6 @@ const DevelopmentPlannerController = () => import('#controllers/development_plan
 // Auth routes (public)
 router
   .group(() => {
-    router.post('/register', [AuthController, 'register']).as('api.auth.register')
     router
       .post('/register-invite', [AuthController, 'registerByInvite'])
       .as('api.auth.registerByInvite')

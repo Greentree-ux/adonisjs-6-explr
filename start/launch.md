@@ -16,7 +16,7 @@ npm run dev                     # Start the dev server
     4. Add email addresses of users who should be able to register and log in
     5. You can also navigate to Employee-Manager to manage manager assignments
 4. Register & Log In (as a Regular User)
-    1. Go to http://localhost:3333/register
-    2. Register with an email that the Org Admin added to the allowed list
+    1. As Org Admin, open Employee Registration & Assignments and send an invitation
+    2. Open the link in the invitation email and choose a password (there is no open sign-up)
     3. After registration, log in at /login — you'll see Function Roles and Role Skills
 Note: Both registration and login are blocked for emails not in the allowed list.
