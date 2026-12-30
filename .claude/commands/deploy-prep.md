@@ -1841,11 +1841,11 @@ potential customers for feedback on features and look and feel, while Phase 7 co
      accepts: spam folder, delay, or a bounce to the sender alias.
    - ✅ **Resolved 2026-12-30: both emails were in the external mailbox's spam folder.**
      Sending works; the open problem is **inbox placement**. Before inviting reviewers:
-     confirm SPF/DKIM/DMARC all pass in the received headers; add a plain-text part and a
-     clearer sender/subject/body to the app's emails (currently HTML only); stop emailing the
-     starting password (use a set-password link). Until then, tell each reviewer personally
-     to expect the invitation and to check spam. The starting password is also the one the
-     sys admin types on the form, so that email is not needed to sign in.
+     confirm SPF/DKIM/DMARC all pass in the received headers, and tell each reviewer
+     personally to expect the invitation and to check spam.
+   - `b3cce96`: all six emails rebuilt (`app/mails/app_email.ts`): HTML + plain text, inviter and
+     company named, values escaped, no passwords. Tests 13/13. ⏳ **Not deployed yet**; after
+     deploying, send one invitation to an external mailbox and see where it lands.
 3. **Stage 3 — before inviting anyone:** T7.2 nightly off-host backups + one restore drill
    (owner to choose where backups are stored), T7.3 uptime monitor + restart check, T7.4
    version-tagged images and rollback page.
@@ -1865,8 +1865,8 @@ potential customers for feedback on features and look and feel, while Phase 7 co
   `updateOrCreate` on `sysadmin@example.com` with `Change@Me123`, which is published in this
   public repo: it would create a system admin with a known password. Consider a guard that
   refuses to seed when `NODE_ENV=production`.
-- The org-admin creation email carries the initial password in plain text (forced change on
-  first login limits it); an invitation-link flow would be better.
+- ✅ Fixed in `b3cce96`: the org-admin email no longer carries the starting password. It has a
+  single-use, 3-day set-password link; the typed password is a fallback only.
 - ⚠️ **Deleting an org admin who owns a development plan returns a 500.**
   `deleteOrgAdmins` issues one `DELETE FROM users WHERE id IN (…)`;
   `development_plans_user_id_foreign` is NO ACTION, so one admin with a plan aborts the whole
