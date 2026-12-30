@@ -36,15 +36,18 @@ export default class PasswordReset extends BaseModel {
    * Create a password reset record for an email
    * Deletes any existing tokens for the same email
    */
-  static async createForEmail(email: string): Promise<PasswordReset> {
+  static async createForEmail(
+    email: string,
+    validFor: { hours: number } | { days: number } = { hours: 1 }
+  ): Promise<PasswordReset> {
     // Delete any existing tokens for this email
     await this.query().where('email', email.toLowerCase()).delete()
 
-    // Create new token with 1 hour expiry
+    // Create new token (1 hour unless the caller asks for longer)
     return await this.create({
       email: email.toLowerCase(),
       token: this.generateToken(),
-      expiresAt: DateTime.now().plus({ hours: 1 }),
+      expiresAt: DateTime.now().plus(validFor),
     })
   }
 

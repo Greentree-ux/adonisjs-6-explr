@@ -13,7 +13,7 @@ import { changePasswordValidator, registerByInviteValidator } from '#validators/
 import type { HttpContext } from '@adonisjs/core/http'
 import mail from '@adonisjs/mail/services/main'
 import logger from '@adonisjs/core/services/logger'
-import env from '#start/env'
+import { passwordResetEmail, registrationConfirmedEmail } from '#mails/app_email'
 
 export default class AuthController {
   async register({ request, response }: HttpContext) {
@@ -243,23 +243,13 @@ export default class AuthController {
         }
       }
 
+      const content = registrationConfirmedEmail({
+        firstName: user.firstName,
+        fnRoleLabel,
+        managerLabel: mgrLabel,
+      })
       await mail.send((message) => {
-        message
-          .to(user.email)
-          .subject('Registration Confirmed')
-          .html(
-            `
-            <h1>Welcome!</h1>
-            <p>Hello ${user.firstName},</p>
-            <p>Your registration at the Function &amp; Role Management application is confirmed.</p>
-            <p><strong>Your assignment details:</strong></p>
-            <ul>
-              <li><strong>Function Role:</strong> ${fnRoleLabel}</li>
-              <li><strong>Manager:</strong> ${mgrLabel}</li>
-            </ul>
-            <p>You can now log in using your email and the password you set during registration.</p>
-          `.trim()
-          )
+        message.to(user.email).subject(content.subject).html(content.html).text(content.text)
       })
     } catch (error) {
       // Don't fail registration if confirmation email fails — but record why.
@@ -293,25 +283,13 @@ export default class AuthController {
 
     const passwordReset = await PasswordReset.createForEmail(email)
 
-    // Build reset URL for the frontend
-    const appUrl = env.get('APP_URL')
-    const resetUrl = `${appUrl}/reset-password?token=${passwordReset.token}&email=${encodeURIComponent(email)}`
-
-    // Send email
+    const content = passwordResetEmail({
+      firstName: user.firstName,
+      email: user.email,
+      token: passwordReset.token,
+    })
     await mail.send((message) => {
-      message
-        .to(email)
-        .subject('Reset Your Password')
-        .html(
-          `
-          <h1>Password Reset Request</h1>
-          <p>Hello ${user.firstName},</p>
-          <p>You requested to reset your password. Click the link below to set a new password:</p>
-          <p><a href="${resetUrl}">Reset Password</a></p>
-          <p>This link will expire in 1 hour.</p>
-          <p>If you didn't request this, please ignore this email.</p>
-        `.trim()
-        )
+      message.to(user.email).subject(content.subject).html(content.html).text(content.text)
     })
 
     return response.ok({ message: successMessage })
@@ -336,6 +314,8 @@ export default class AuthController {
 
     // Update password (AuthFinder mixin will hash it)
     user.password = password
+    // They have just chosen it themselves, so don't ask them to change it again.
+    user.mustChangePassword = false
     await user.save()
 
     // Delete the used token

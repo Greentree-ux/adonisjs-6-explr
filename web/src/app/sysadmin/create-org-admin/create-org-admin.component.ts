@@ -68,6 +68,7 @@ interface Company {
             <div class="form-group">
               <label>Initial Password</label>
               <input type="text" [(ngModel)]="form.password" name="password" required minlength="8" />
+              <small>Not emailed. They get a link to set their own; use this only if the email does not arrive.</small>
             </div>
           </div>
           <button type="submit" [disabled]="loading" class="btn-primary">

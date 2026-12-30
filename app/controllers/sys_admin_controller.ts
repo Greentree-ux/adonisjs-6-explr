@@ -2,15 +2,20 @@ import User from '#models/user'
 import AppRole from '#models/app_role'
 import Co from '#models/co'
 import EmpData from '#models/emp_data'
-import env from '#start/env'
+import PasswordReset from '#models/password_reset'
+import { orgAdminWelcomeEmail } from '#mails/app_email'
 import mail from '@adonisjs/mail/services/main'
 import logger from '@adonisjs/core/services/logger'
 import { createOrgAdminValidator, deleteOrgAdminsValidator } from '#validators/admin'
 import type { HttpContext } from '@adonisjs/core/http'
 
+const SETUP_LINK_DAYS = 3
+
 export default class SysAdminController {
   async createOrgAdmin({ request, response }: HttpContext) {
     const data = await request.validateUsing(createOrgAdminValidator)
+    // Logins and password links look addresses up in lower case.
+    const email = data.email.toLowerCase()
 
     const orgAdminRole = await AppRole.findBy('rName', 'org_admin')
     if (!orgAdminRole) {
@@ -23,17 +28,17 @@ export default class SysAdminController {
     }
 
     // Check if user already exists
-    const existingUser = await User.findBy('email', data.email.trim().toLowerCase())
+    const existingUser = await User.findBy('email', email)
     if (existingUser) {
       return response.conflict({ message: 'A user with this email already exists' })
     }
 
     // Add to emp_data if not already there
-    const existingEmpData = await EmpData.findBy('email', data.email.trim().toLowerCase())
+    const existingEmpData = await EmpData.findBy('email', email)
     if (!existingEmpData) {
       await EmpData.create({
         coId: data.coId,
-        email: data.email,
+        email,
         firstName: data.firstName,
         lastName: data.lastName ?? null,
       })
@@ -46,7 +51,7 @@ export default class SysAdminController {
     // Create the Org Admin user with mustChangePassword = true
     const user = await User.create({
       coId: data.coId,
-      email: data.email,
+      email,
       password: data.password,
       firstName: data.firstName,
       lastName: data.lastName ?? null,
@@ -56,28 +61,22 @@ export default class SysAdminController {
       mgrId: 0,
     })
 
-    const appUrl = env.get('APP_URL')
-    const loginUrl = `${appUrl}/login`
     let emailSent = true
 
     try {
+      // The starting password is never emailed: the link lets them set their own.
+      const passwordReset = await PasswordReset.createForEmail(user.email, {
+        days: SETUP_LINK_DAYS,
+      })
+      const content = orgAdminWelcomeEmail({
+        firstName: user.firstName,
+        email: user.email,
+        companyName: company.coName,
+        token: passwordReset.token,
+        validDays: SETUP_LINK_DAYS,
+      })
       await mail.send((message) => {
-        message
-          .to(user.email)
-          .subject('Your Org Admin Account Has Been Created')
-          .html(
-            `
-            <h1>Org Admin Account Created</h1>
-            <p>Hello ${user.firstName},</p>
-            <p>An Org Admin account has been created for you for <strong>${company.coName}</strong>.</p>
-            <p>You can sign in to the application using the link below:</p>
-            <p><a href="${loginUrl}">Go to Login Page</a></p>
-            <p><strong>Login email:</strong> ${user.email}</p>
-            <p><strong>Initial password:</strong> ${data.password}</p>
-            <p>Your initial password has been set by the system administrator. You will be prompted to change it after your first login.</p>
-            <p>For security, please sign in promptly and change this password immediately.</p>
-          `.trim()
-          )
+        message.to(user.email).subject(content.subject).html(content.html).text(content.text)
       })
     } catch (error) {
       // Surfaced to the sys admin in the response below, but also logged: the
@@ -88,8 +87,8 @@ export default class SysAdminController {
 
     return response.created({
       message: emailSent
-        ? 'Org Admin created successfully. A login email has been sent, and they must change their password on first login.'
-        : 'Org Admin created successfully, but the login email could not be sent. They must change their password on first login.',
+        ? 'Org Admin created successfully. They have been emailed a link to set their password.'
+        : 'Org Admin created successfully, but the email could not be sent. Give them the starting password yourself; they must change it on first login.',
       data: {
         user: {
           id: user.id,

@@ -16,7 +16,7 @@ import { randomBytes } from 'node:crypto'
 import { DateTime } from 'luxon'
 import mail from '@adonisjs/mail/services/main'
 import logger from '@adonisjs/core/services/logger'
-import env from '#start/env'
+import { assignmentChangedEmail, employeeInvitationEmail } from '#mails/app_email'
 import { readFile } from 'node:fs/promises'
 import { parse } from 'csv-parse/sync'
 import LearningPeriodService from '#services/learning_period_service'
@@ -543,19 +543,13 @@ export default class OrgAdminController {
     // Send notification email if there were changes
     if (changes.length > 0) {
       try {
+        const content = assignmentChangedEmail({ firstName: user.firstName, changes })
         await mail.send((message) => {
           message
             .to(user.email)
-            .subject('Your Role/Manager Assignment Has Changed')
-            .html(
-              `
-              <h1>Assignment Update</h1>
-              <p>Hello ${user.firstName},</p>
-              <p>The following changes have been made to your assignment:</p>
-              <ul>${changes.map((c) => `<li>${c}</li>`).join('')}</ul>
-              <p>If you have questions, please contact your Org Admin.</p>
-            `.trim()
-            )
+            .subject(content.subject)
+            .html(content.html)
+            .text(content.text)
         })
       } catch (error) {
         // Don't fail the update if email fails — but record why.
@@ -739,7 +733,9 @@ export default class OrgAdminController {
     }
 
     const { invitations } = await request.validateUsing(inviteEmployeesValidator)
-    const appUrl = env.get('APP_URL')
+    const company = await Co.findOrFail(orgAdminCoId)
+    const companyName = company.coName
+    const inviterName = `${auth.user!.firstName} ${auth.user!.lastName ?? ''}`.trim()
 
     const results: { email: string; status: string }[] = []
 
@@ -778,23 +774,20 @@ export default class OrgAdminController {
       empData.mgrId = inv.mgrId
       await empData.save()
 
-      const registerUrl = `${appUrl}/register-invite?token=${token}`
+      const content = employeeInvitationEmail({
+        firstName: empData.firstName,
+        inviterName,
+        companyName,
+        token,
+      })
 
       try {
         await mail.send((message) => {
           message
             .to(empData.email)
-            .subject('You are invited to register')
-            .html(
-              `
-              <h1>Registration Invitation</h1>
-              <p>Hello ${empData.firstName ?? ''},</p>
-              <p>You have been invited to register at the Function &amp; Role Management application.</p>
-              <p>Click the link below to complete your registration:</p>
-              <p><a href="${registerUrl}">Register Now</a></p>
-              <p>If you did not expect this email, please ignore it.</p>
-            `.trim()
-            )
+            .subject(content.subject)
+            .html(content.html)
+            .text(content.text)
         })
         results.push({ email: empData.email, status: 'Invitation sent' })
       } catch (error) {

@@ -6,6 +6,7 @@ import User from '#models/user'
 import logger from '@adonisjs/core/services/logger'
 import mail from '@adonisjs/mail/services/main'
 import env from '#start/env'
+import { developmentPlanReminderEmail } from '#mails/app_email'
 
 type ReminderRef = 'start_date' | 'milestone_1' | 'milestone_2' | 'completion_date'
 type ReminderOffsetDirection = 'before' | 'after'
@@ -408,25 +409,20 @@ export default class ReminderService {
       actionTitle: actionPlan.taskDescription || `Action Plan #${actionPlan.sequence}`,
       daysUntil: reminder.remindDays,
     }
-    const escapedActionTitle = this.escapeHtml(payload.actionTitle)
-    const escapedReferenceLabel = this.escapeHtml(
-      this.getReminderReferenceLabel(reminder.remindRef)
-    )
 
     if (reminder.remindVia === 'email' || reminder.remindVia === 'both') {
+      const content = developmentPlanReminderEmail({
+        actionTitle: payload.actionTitle,
+        referenceLabel: this.getReminderReferenceLabel(reminder.remindRef),
+        days: reminder.remindDays,
+        beforeAfter: reminder.remindBeforeAfter,
+      })
       await mail.send((message) => {
         recipients.forEach((recipient) => {
           message.to(recipient.email)
         })
 
-        message.subject(`Development Plan Reminder: ${payload.actionTitle}`).html(
-          `
-            <h1>Development Plan Reminder</h1>
-            <p>This is a reminder for development action plan <strong>${escapedActionTitle}</strong>.</p>
-            <p>Reference point: <strong>${escapedReferenceLabel}</strong></p>
-            <p>Scheduled offset: <strong>${reminder.remindDays}</strong> day(s) ${reminder.remindBeforeAfter} the reference date.</p>
-          `.trim()
-        )
+        message.subject(content.subject).html(content.html).text(content.text)
       })
     }
 
@@ -523,15 +519,6 @@ export default class ReminderService {
       default:
         return null
     }
-  }
-
-  private static escapeHtml(value: string): string {
-    return value
-      .replaceAll('&', '&amp;')
-      .replaceAll('<', '&lt;')
-      .replaceAll('>', '&gt;')
-      .replaceAll('"', '&quot;')
-      .replaceAll("'", '&#39;')
   }
 
   private static describeStartupError(error: unknown): string {
