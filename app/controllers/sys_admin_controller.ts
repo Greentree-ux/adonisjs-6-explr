@@ -4,6 +4,7 @@ import Co from '#models/co'
 import EmpData from '#models/emp_data'
 import env from '#start/env'
 import mail from '@adonisjs/mail/services/main'
+import logger from '@adonisjs/core/services/logger'
 import { createOrgAdminValidator, deleteOrgAdminsValidator } from '#validators/admin'
 import type { HttpContext } from '@adonisjs/core/http'
 
@@ -78,7 +79,10 @@ export default class SysAdminController {
           `.trim()
           )
       })
-    } catch {
+    } catch (error) {
+      // Surfaced to the sys admin in the response below, but also logged: the
+      // relay's reason (e.g. a 421 refusal) is otherwise lost for good.
+      logger.error({ err: error, to: user.email }, 'org-admin login email failed to send')
       emailSent = false
     }
 

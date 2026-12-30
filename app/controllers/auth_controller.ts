@@ -12,6 +12,7 @@ import {
 import { changePasswordValidator, registerByInviteValidator } from '#validators/admin'
 import type { HttpContext } from '@adonisjs/core/http'
 import mail from '@adonisjs/mail/services/main'
+import logger from '@adonisjs/core/services/logger'
 import env from '#start/env'
 
 export default class AuthController {
@@ -260,8 +261,9 @@ export default class AuthController {
           `.trim()
           )
       })
-    } catch {
-      // Don't fail registration if confirmation email fails
+    } catch (error) {
+      // Don't fail registration if confirmation email fails — but record why.
+      logger.error({ err: error, to: user.email }, 'registration confirmation email failed to send')
     }
 
     return response.created({

@@ -50,6 +50,19 @@ const mailConfig = defineConfig({
     smtp: transports.smtp({
       host: env.get('SMTP_HOST'),
       port: env.get('SMTP_PORT'),
+      /**
+       * The name this server gives in SMTP EHLO. Without it nodemailer uses the
+       * machine hostname only if it contains a dot, and otherwise sends the
+       * literal "[127.0.0.1]" — which is what a container's bare hostname
+       * produces. Google's SMTP relay intermittently refuses that greeting with
+       * "421 4.7.0 Try again later (EHLO)", and the mail is lost. Measured in
+       * production on 2026-12-29: an org-admin login email never arrived.
+       *
+       * APP_URL's host is a real name this deployment owns and is already
+       * required in production, so no new variable. Locally it is "localhost",
+       * which Mailpit does not care about.
+       */
+      name: new URL(env.get('APP_URL')).hostname,
       ...smtpAuth,
     }),
   },

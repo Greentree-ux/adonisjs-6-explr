@@ -15,6 +15,7 @@ import type { HttpContext } from '@adonisjs/core/http'
 import { randomBytes } from 'node:crypto'
 import { DateTime } from 'luxon'
 import mail from '@adonisjs/mail/services/main'
+import logger from '@adonisjs/core/services/logger'
 import env from '#start/env'
 import { readFile } from 'node:fs/promises'
 import { parse } from 'csv-parse/sync'
@@ -556,8 +557,9 @@ export default class OrgAdminController {
             `.trim()
             )
         })
-      } catch {
-        // Don't fail the update if email fails
+      } catch (error) {
+        // Don't fail the update if email fails — but record why.
+        logger.error({ err: error, to: user.email }, 'assignment-change email failed to send')
       }
     }
 
@@ -795,7 +797,8 @@ export default class OrgAdminController {
             )
         })
         results.push({ email: empData.email, status: 'Invitation sent' })
-      } catch {
+      } catch (error) {
+        logger.error({ err: error, to: empData.email }, 'registration invitation email failed to send')
         results.push({ email: empData.email, status: 'Failed to send email' })
       }
     }
