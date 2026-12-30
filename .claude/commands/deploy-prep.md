@@ -1872,6 +1872,12 @@ potential customers for feedback on features and look and feel, while Phase 7 co
   who needs no `emp_data` row and has no company (`8b3abf2`); accounts are invitation-only
   (`9473d5a`). Previous image: `fcm-app:prev-e638498`. `emp_data` is still the sign-in
   allow-list for everyone else, so removing an employee's record blocks their login.
+- ✅ Added and deployed 2026-12-30 (`9edba84`, previous image `fcm-app:prev-9473d5a`): org
+  admins can tick registered employees and **Remove** them (login, employee record, plans and
+  assessments together); Send Invitations is always visible. The 9 leftover demo logins, with
+  6 plans and 6 assessments, were deleted from the live DB (backup
+  `fcm-pre-demo-logins-delete-20261230-124030.dump`). Removing an employee on the *Employee
+  Data* page still deletes only the record, not the login. Tests 21/21.
 - ⚠️ **Deleting an org admin who owns a development plan returns a 500.**
   `deleteOrgAdmins` issues one `DELETE FROM users WHERE id IN (…)`;
   `development_plans_user_id_foreign` is NO ACTION, so one admin with a plan aborts the whole
