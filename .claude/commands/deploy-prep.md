@@ -1844,8 +1844,9 @@ potential customers for feedback on features and look and feel, while Phase 7 co
      confirm SPF/DKIM/DMARC all pass in the received headers, and tell each reviewer
      personally to expect the invitation and to check spam.
    - `b3cce96`: all six emails rebuilt (`app/mails/app_email.ts`): HTML + plain text, inviter and
-     company named, values escaped, no passwords. Tests 13/13. ⏳ **Not deployed yet**; after
-     deploying, send one invitation to an external mailbox and see where it lands.
+     company named, values escaped, no passwords. Tests 13/13. **Deployed 2026-12-30**
+     (`e638498`; previous image `fcm-app:prev-47e88c6`). ⏳ **Owner:** send one invitation to
+     an external mailbox and see where it lands.
 3. **Stage 3 — before inviting anyone:** T7.2 nightly off-host backups + one restore drill
    (owner to choose where backups are stored), T7.3 uptime monitor + restart check, T7.4
    version-tagged images and rollback page.
@@ -1867,6 +1868,10 @@ potential customers for feedback on features and look and feel, while Phase 7 co
   refuses to seed when `NODE_ENV=production`.
 - ✅ Fixed in `b3cce96`: the org-admin email no longer carries the starting password. It has a
   single-use, 3-day set-password link; the typed password is a fallback only.
+- ✅ Fixed and deployed 2026-12-30/31: org admins can no longer see or change the system admin,
+  who needs no `emp_data` row and has no company (`8b3abf2`); accounts are invitation-only
+  (`9473d5a`). Previous image: `fcm-app:prev-e638498`. `emp_data` is still the sign-in
+  allow-list for everyone else, so removing an employee's record blocks their login.
 - ⚠️ **Deleting an org admin who owns a development plan returns a 500.**
   `deleteOrgAdmins` issues one `DELETE FROM users WHERE id IN (…)`;
   `development_plans_user_id_foreign` is NO ACTION, so one admin with a plan aborts the whole
