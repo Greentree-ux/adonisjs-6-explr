@@ -1661,7 +1661,11 @@ already been proven.
       the relay rejects because only the IPv4 address is allowlisted. Containers on Docker's
       default network have no IPv6 route and egress via IPv4, so the app is unaffected — but
       tests run from the host must force IPv4 (`openssl s_client -4`), or add the IPv6 address.
-    - A container-style random EHLO hostname is accepted, so `config/mail.ts` needs no `name`.
+    - ~~A container-style random EHLO hostname is accepted, so `config/mail.ts` needs no `name`.~~
+      **Wrong (corrected 2026-12-30).** The probe sent the bare hostname, but nodemailer never
+      does: if the hostname has no dot it sends `EHLO [127.0.0.1]`, which Google's relay
+      *intermittently* refuses with `421 4.7.0 Try again later (EHLO)`. That lost the first
+      org-admin email in production. Fixed in `47e88c6`: `name` = `APP_URL`'s host.
     - **Verified:** relay probe from the host accepted `messagefrom@evolve-lift.com` (it was
       rejected until the domain was added to Workspace); a real test message sent from the host
       via the relay **arrived in the owner's inbox** on 2026-12-26. This proves relay, domain and
@@ -1804,12 +1808,35 @@ potential customers for feedback on features and look and feel, while Phase 7 co
 
 **Pending tasks, in order:**
 1. ✅ Owner confirmed login to the launch copy with the new system-admin address (2026-12-29).
-2. **Stage 2 — go live:** add a `www` → apex redirect to the repo `Caddyfile`; build the
-   image on the host from `deploy-prep`; dump `fcm_launch`, copy it to the host, restore *as
-   the app role* (README "Restoring a dump"); `scripts/migrate.sh` (expect 55/55);
-   `docker rm -f caddy-placeholder`, then `docker compose up -d`. Check HTTPS login, the
-   reminder worker, and **create the owner's second address as Tata Power org admin through
-   the app** (Sys Admin screen) — the first real email sent by the app's own code.
+2. ✅ **Stage 2 — go live. LIVE at https://evolve-lift.com since 2026-12-29.**
+   - `6f4a1af`: `www` block in the repo `Caddyfile` (`CADDY_WWW_ADDRESS`, default
+     `www.localhost`; server `.env` has `www.evolve-lift.com`); template documents both.
+   - Image built on the host from `deploy-prep` (173 s, 489 MB, no env files inside).
+   - `fcm_launch` dumped (`fcm_launch-golive-20261229-040606.dump`, sha256 verified on
+     arrival) into `~/fcm/backups/` (dir 700, file 600); restored *as the app role*; all 44
+     tables/matviews match the launch copy row-for-row (users 14, emp_data 101, tasksets
+     400); 0 objects owned by anyone else; `migrate.sh` 55/55.
+   - `caddy-placeholder` removed; `docker compose up -d`: app healthy, pg-boss worker
+     started, Caddy reused the T6.2 certificates (no re-issue).
+   - Verified from outside: HTTP→HTTPS 308; SPA and `/login` deep link 200 over HTTP/2;
+     `/api/auth/me` 401 JSON; unknown `/api/*` 404 JSON; `www` (http/https) → apex 301 keeping
+     path/query; login path reaches the DB (unknown email → 403); session/XSRF cookies
+     `Secure`, `HttpOnly` (session), `SameSite=Lax`; ports 22/80/443 open, 3333/5432/2019
+     closed/filtered.
+   - 2026-12-29: owner signed in as system admin and created the second address as Tata
+     Power org admin; the account was created but **the email never arrived** (relay 421 on
+     `EHLO [127.0.0.1]`, swallowed by the app). Deleting the three demo org admins failed with
+     a 500 (see known issues).
+   - 2026-12-30: owner deleted `orgadmin3` in the UI; at the owner's request the other two
+     demo org admins and the new one were deleted in the DB (backup
+     `fcm-pre-orgadmin-delete-20261230-045024.dump` first), with `orgadmin2`'s 2 demo plans;
+     1 learning-period reset request cascaded away. Only the system admin remains.
+   - **`47e88c6` deployed 2026-12-30:** SMTP EHLO name from `APP_URL` (verified 5/5 from the
+     running container) and logging at the four call sites that swallowed send failures.
+     Previous image kept as `fcm-app:prev-20261230`. Tests 8/8.
+   - ⏳ **Owner:** re-create the second address as **Tata Power org admin** (Sys Admin
+     screen); confirm the email arrives and the first-login password change works. If it does
+     not arrive: `docker logs fcm-app-1 | grep "failed to send"` on the host.
 3. **Stage 3 — before inviting anyone:** T7.2 nightly off-host backups + one restore drill
    (owner to choose where backups are stored), T7.3 uptime monitor + restart check, T7.4
    version-tagged images and rollback page.
@@ -1831,6 +1858,22 @@ potential customers for feedback on features and look and feel, while Phase 7 co
   refuses to seed when `NODE_ENV=production`.
 - The org-admin creation email carries the initial password in plain text (forced change on
   first login limits it); an invitation-link flow would be better.
+- ⚠️ **Deleting an org admin who owns a development plan returns a 500.**
+  `deleteOrgAdmins` issues one `DELETE FROM users WHERE id IN (…)`;
+  `development_plans_user_id_foreign` is NO ACTION, so one admin with a plan aborts the whole
+  batch and the UI shows a server error. Deleting also cascades away
+  `learning_period_reset_requests` where the user was first approver. Needs a decision
+  (refuse with a clear message, or delete plans too) and a fix. Deleted users' `emp_data`
+  rows are left behind (they stay on the login allow-list without a login).
+- ⚠️ **Security headers missing on `/` (found at go-live).** Shield is a *router* middleware,
+  but `/` (index.html, the login screen) is served by the static middleware before routing,
+  so it has no HSTS, `X-Frame-Options` or `nosniff` — the login page can be framed
+  (clickjacking). Routed responses (`/login`, `/api/*` 404, etc.) do have them; the
+  `/api/auth/me` 401 does not. Simplest fix: set the three headers in the `Caddyfile`.
+- `scripts/migrate.sh` writes its dumps `664`; the server's `~/fcm/backups` is `700`, so they
+  are not exposed, but the script should `umask 077`.
+- Browser tab title is Angular's default **"Web"** (`web/src/index.html`) — reviewers will
+  see it; set a real product name before inviting them.
 - Earlier follow-ups still open: unattended-upgrades never auto-reboots (decide before
   cutover); tighten DMARC for `evolve-lift.com` from `p=none` to `p=quarantine` once reports
   pass; raise the DNS TTL from 60; sequence fixes for `fn_cats` / `ks_cats` / `wlevels`;
