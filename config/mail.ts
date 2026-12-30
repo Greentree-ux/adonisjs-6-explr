@@ -55,8 +55,8 @@ const mailConfig = defineConfig({
        * machine hostname only if it contains a dot, and otherwise sends the
        * literal "[127.0.0.1]" — which is what a container's bare hostname
        * produces. Google's SMTP relay intermittently refuses that greeting with
-       * "421 4.7.0 Try again later (EHLO)", and the mail is lost. Measured in
-       * production on 2026-12-29: an org-admin login email never arrived.
+       * "421 4.7.0 Try again later (EHLO)", and the mail is lost. Seen from the
+       * production container on 2026-12-30.
        *
        * APP_URL's host is a real name this deployment owns and is already
        * required in production, so no new variable. Locally it is "localhost",

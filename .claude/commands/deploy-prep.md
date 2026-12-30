@@ -1664,8 +1664,8 @@ already been proven.
     - ~~A container-style random EHLO hostname is accepted, so `config/mail.ts` needs no `name`.~~
       **Wrong (corrected 2026-12-30).** The probe sent the bare hostname, but nodemailer never
       does: if the hostname has no dot it sends `EHLO [127.0.0.1]`, which Google's relay
-      *intermittently* refuses with `421 4.7.0 Try again later (EHLO)`. That lost the first
-      org-admin email in production. Fixed in `47e88c6`: `name` = `APP_URL`'s host.
+      *intermittently* refuses with `421 4.7.0 Try again later (EHLO)`. Seen once
+      in a probe from the app container. Fixed in `47e88c6`: `name` = `APP_URL`'s host.
     - **Verified:** relay probe from the host accepted `messagefrom@evolve-lift.com` (it was
       rejected until the domain was added to Workspace); a real test message sent from the host
       via the relay **arrived in the owner's inbox** on 2026-12-26. This proves relay, domain and
@@ -1824,8 +1824,9 @@ potential customers for feedback on features and look and feel, while Phase 7 co
      `Secure`, `HttpOnly` (session), `SameSite=Lax`; ports 22/80/443 open, 3333/5432/2019
      closed/filtered.
    - 2026-12-29: owner signed in as system admin and created the second address as Tata
-     Power org admin; the account was created but **the email never arrived** (relay 421 on
-     `EHLO [127.0.0.1]`, swallowed by the app). Deleting the three demo org admins failed with
+     Power org admin; the account was created but **the email never arrived**. First
+     blamed on the relay's 421; **that was wrong** — the 234-byte API reply is the "email has
+     been sent" variant (the failure variant is 240), so Google accepted it. Deleting the three demo org admins failed with
      a 500 (see known issues).
    - 2026-12-30: owner deleted `orgadmin3` in the UI; at the owner's request the other two
      demo org admins and the new one were deleted in the DB (backup
@@ -1834,9 +1835,17 @@ potential customers for feedback on features and look and feel, while Phase 7 co
    - **`47e88c6` deployed 2026-12-30:** SMTP EHLO name from `APP_URL` (verified 5/5 from the
      running container) and logging at the four call sites that swallowed send failures.
      Previous image kept as `fcm-app:prev-20261230`. Tests 8/8.
-   - ⏳ **Owner:** re-create the second address as **Tata Power org admin** (Sys Admin
-     screen); confirm the email arrives and the first-login password change works. If it does
-     not arrive: `docker logs fcm-app-1 | grep "failed to send"` on the host.
+   - 2026-12-30 03:59 UTC: owner re-created the org admin; again accepted by Google (234-byte
+     reply, nothing logged) and again not seen in the external (non-Workspace) mailbox. SPF,
+     DKIM and DMARC records resolve correctly from the server. So the loss is **after** Google
+     accepts: spam folder, delay, or a bounce to the sender alias.
+   - ✅ **Resolved 2026-12-30: both emails were in the external mailbox's spam folder.**
+     Sending works; the open problem is **inbox placement**. Before inviting reviewers:
+     confirm SPF/DKIM/DMARC all pass in the received headers; add a plain-text part and a
+     clearer sender/subject/body to the app's emails (currently HTML only); stop emailing the
+     starting password (use a set-password link). Until then, tell each reviewer personally
+     to expect the invitation and to check spam. The starting password is also the one the
+     sys admin types on the form, so that email is not needed to sign in.
 3. **Stage 3 — before inviting anyone:** T7.2 nightly off-host backups + one restore drill
    (owner to choose where backups are stored), T7.3 uptime monitor + restart check, T7.4
    version-tagged images and rollback page.
