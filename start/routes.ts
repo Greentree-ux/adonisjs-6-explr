@@ -85,6 +85,9 @@ router
       .get('/registered-employees', [OrgAdminController, 'listRegisteredEmployees'])
       .as('api.admin.listRegisteredEmployees')
     router
+      .post('/registered-employees/remove', [OrgAdminController, 'removeRegisteredEmployees'])
+      .as('api.admin.removeRegisteredEmployees')
+    router
       .patch('/users/:id/role-manager', [OrgAdminController, 'updateUserRoleManager'])
       .as('api.admin.updateUserRoleManager')
     router

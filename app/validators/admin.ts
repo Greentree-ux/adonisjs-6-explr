@@ -74,6 +74,12 @@ export const updateUserRoleManagerValidator = vine.compile(
   })
 )
 
+export const removeRegisteredEmployeesValidator = vine.compile(
+  vine.object({
+    userIds: vine.array(vine.number().positive().withoutDecimals()).minLength(1).maxLength(500),
+  })
+)
+
 export const accessPolicyValidator = vine.compile(
   vine.object({
     coId: vine.number(),

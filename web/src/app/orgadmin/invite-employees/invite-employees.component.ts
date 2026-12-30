@@ -40,6 +40,7 @@ interface RegisteredEmployee {
   fnroleId: number | null
   fnRoleLabel: string | null
   mgrId: number
+  selected: boolean
   // Editing state
   editFnroleId: number | null
   editMgrId: number | null
@@ -79,12 +80,15 @@ interface RegisteredEmployee {
         <h3>Registered Employees ({{ registeredEmployees.length }})</h3>
         <p class="info-text" *ngIf="registeredEmployees.length > 0">
           Edit Function Role or Manager, then click Save to apply changes and notify the employee.
+          To remove employees, tick them and click Remove.
         </p>
 
         <div class="table-scroll" *ngIf="registeredEmployees.length > 0">
           <table class="data-table">
             <thead>
               <tr>
+                <th><input type="checkbox" aria-label="Select all registered employees"
+                  (change)="toggleAllRegistered($event)" [checked]="allRegisteredSelected" [disabled]="removing" /></th>
                 <th>Emp ID</th>
                 <th>Name</th>
                 <th>Email</th>
@@ -94,7 +98,9 @@ interface RegisteredEmployee {
               </tr>
             </thead>
             <tbody>
-              <tr *ngFor="let emp of registeredEmployees" [class.dirty-row]="emp.dirty">
+              <tr *ngFor="let emp of registeredEmployees" [class.dirty-row]="emp.dirty" [class.selected-row]="emp.selected">
+                <td><input type="checkbox" [(ngModel)]="emp.selected" [name]="'reg_sel_' + emp.id"
+                  [attr.aria-label]="'Select ' + emp.email" [disabled]="removing" /></td>
                 <td>{{ emp.empId }}</td>
                 <td>{{ emp.firstName }} {{ emp.lastName }}</td>
                 <td>{{ emp.email }}</td>
@@ -125,6 +131,13 @@ interface RegisteredEmployee {
               </tr>
             </tbody>
           </table>
+        </div>
+
+        <div class="action-bar" *ngIf="registeredEmployees.length > 0">
+          <button (click)="onRemoveRegistered()" [disabled]="removing || selectedRegistered.length === 0" class="btn-danger">
+            {{ removing ? 'Removing...' : 'Remove (' + selectedRegistered.length + ')' }}
+          </button>
+          <span class="hint" *ngIf="selectedRegistered.length === 0">Tick at least one employee to remove.</span>
         </div>
 
         <p *ngIf="registeredEmployees.length === 0 && !loadingRegistered" class="empty-text">No registered employees yet.</p>
@@ -182,10 +195,11 @@ interface RegisteredEmployee {
         <p *ngIf="rows.length === 0 && !loadingData" class="empty-text">All employees have been registered or invited.</p>
         <p *ngIf="loadingData" class="empty-text">Loading...</p>
 
-        <div class="action-bar" *ngIf="selectedCount > 0">
-          <button (click)="onSendInvitations()" [disabled]="sending" class="btn-primary">
+        <div class="action-bar">
+          <button (click)="onSendInvitations()" [disabled]="sending || selectedCount === 0" class="btn-primary">
             {{ sending ? 'Sending...' : 'Send Invitations (' + selectedCount + ')' }}
           </button>
+          <span class="hint" *ngIf="selectedCount === 0 && rows.length > 0">Tick at least one employee to invite.</span>
         </div>
       </div>
     </div>
@@ -203,9 +217,12 @@ interface RegisteredEmployee {
     .data-table select { padding: 0.3rem; border: 1px solid #ddd; border-radius: 4px; width: 100%; min-width: 140px; }
     .selected-row { background-color: #f0f4ff; }
     .dirty-row { background-color: #fffbe6; }
-    .action-bar { margin-top: 1rem; display: flex; gap: 0.5rem; }
+    .action-bar { margin-top: 1rem; display: flex; align-items: center; gap: 0.75rem; }
+    .hint { color: #666; font-size: 0.9rem; }
     .btn-primary { padding: 0.5rem 1.5rem; background: linear-gradient(135deg, #667eea, #764ba2); color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: 600; }
-    .btn-primary:disabled { opacity: 0.6; }
+    .btn-primary:disabled { opacity: 0.6; cursor: not-allowed; }
+    .btn-danger { padding: 0.5rem 1.5rem; background: #c0392b; color: white; border: none; border-radius: 4px; cursor: pointer; font-weight: 600; }
+    .btn-danger:disabled { opacity: 0.6; cursor: not-allowed; }
     .btn-save { padding: 0.3rem 0.8rem; background: #28a745; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 0.85rem; }
     .btn-save:disabled { opacity: 0.6; }
     .alert { padding: 0.75rem; border-radius: 4px; margin-bottom: 1rem; }
@@ -223,6 +240,7 @@ export class InviteEmployeesComponent implements OnInit {
   loadingData = true
   loadingRegistered = true
   sending = false
+  removing = false
   error: string | null = null
   success: string | null = null
 
@@ -268,6 +286,7 @@ export class InviteEmployeesComponent implements OnInit {
       next: (res) => {
         this.registeredEmployees = res.data.employees.map((e) => ({
           ...e,
+          selected: false,
           editFnroleId: e.fnroleId,
           editMgrId: e.mgrId,
           dirty: false,
@@ -302,6 +321,50 @@ export class InviteEmployeesComponent implements OnInit {
       error: (err) => {
         this.error = err.error?.message || 'Failed to update'
         emp.saving = false
+      }
+    })
+  }
+
+  get selectedRegistered(): RegisteredEmployee[] {
+    return this.registeredEmployees.filter((e) => e.selected)
+  }
+
+  get allRegisteredSelected(): boolean {
+    return this.registeredEmployees.length > 0 && this.registeredEmployees.every((e) => e.selected)
+  }
+
+  toggleAllRegistered(event: Event): void {
+    const checked = (event.target as HTMLInputElement).checked
+    this.registeredEmployees.forEach((e) => e.selected = checked)
+  }
+
+  onRemoveRegistered(): void {
+    const selected = this.selectedRegistered
+    if (selected.length === 0) return
+
+    const shown = selected.slice(0, 10).map((e) => `- ${e.firstName} ${e.lastName ?? ''} (${e.email})`)
+    if (selected.length > shown.length) shown.push(`- and ${selected.length - shown.length} more`)
+    const confirmed = window.confirm(
+      `Permanently remove ${selected.length} registered employee(s)?\n\n${shown.join('\n')}\n\n` +
+      'This deletes their login, employee record, development plans and assessments. It cannot be undone.'
+    )
+    if (!confirmed) return
+
+    this.error = null
+    this.success = null
+    this.removing = true
+
+    this.http.post<{ message: string }>('/api/admin/registered-employees/remove', {
+      userIds: selected.map((e) => e.id),
+    }).subscribe({
+      next: (res) => {
+        this.success = res.message
+        this.removing = false
+        this.loadData()
+      },
+      error: (err) => {
+        this.error = err.error?.message || 'Failed to remove the selected employees'
+        this.removing = false
       }
     })
   }

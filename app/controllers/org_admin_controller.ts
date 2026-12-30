@@ -4,16 +4,20 @@ import FnRole from '#models/fn_role'
 import AppRole from '#models/app_role'
 import AccessPolicy from '#models/access_policy'
 import Co from '#models/co'
+import DevelopmentPlan from '#models/development_plan'
+import PasswordReset from '#models/password_reset'
 import {
   empDataValidator,
   updateManagerValidator,
   inviteEmployeesValidator,
   updateUserRoleManagerValidator,
+  removeRegisteredEmployeesValidator,
   accessPolicyValidator,
 } from '#validators/admin'
 import type { HttpContext } from '@adonisjs/core/http'
 import { randomBytes } from 'node:crypto'
 import { DateTime } from 'luxon'
+import db from '@adonisjs/lucid/services/db'
 import mail from '@adonisjs/mail/services/main'
 import logger from '@adonisjs/core/services/logger'
 import { assignmentChangedEmail, employeeInvitationEmail } from '#mails/app_email'
@@ -497,6 +501,52 @@ export default class OrgAdminController {
     }))
 
     return response.ok({ data: { employees } })
+  }
+
+  /**
+   * Removes registered employees completely: the login, the employee record
+   * (so they cannot be left able to sign in, or half-listed), and their
+   * development plans and assessments. All or nothing.
+   */
+  async removeRegisteredEmployees({ request, response, auth }: HttpContext) {
+    const orgAdminCoId = this.getOrgAdminCoId(auth.user)
+    if (!orgAdminCoId) {
+      return response.forbidden({ message: 'Org Admin is not assigned to a company' })
+    }
+
+    const data = await request.validateUsing(removeRegisteredEmployeesValidator)
+    const userIds = [...new Set(data.userIds)]
+
+    // Only the ordinary employees this page lists: never an org admin (including
+    // the caller), a system admin or a framework author, nor another company's.
+    const users = await User.query()
+      .whereIn('id', userIds)
+      .where('coId', orgAdminCoId)
+      .whereHas('approle', (role) => role.where('rName', 'user'))
+    if (users.length !== userIds.length) {
+      return response.notFound({
+        message:
+          'Some of the selected employees can no longer be removed. Reload the page and try again.',
+      })
+    }
+
+    const emails = users.map((user) => user.email.toLowerCase())
+    await db.transaction(async (trx) => {
+      // development_plans has no ON DELETE CASCADE to users, so it goes first;
+      // plan details, reminders and assessments follow by cascade.
+      await DevelopmentPlan.query({ client: trx }).whereIn('userId', userIds).delete()
+      await PasswordReset.query({ client: trx }).whereIn('email', emails).delete()
+      await EmpData.query({ client: trx })
+        .where('coId', orgAdminCoId)
+        .whereIn('email', emails)
+        .delete()
+      await User.query({ client: trx }).whereIn('id', userIds).delete()
+    })
+
+    logger.info({ orgAdminId: auth.user?.id, userIds }, 'registered employees removed')
+    return response.ok({
+      message: `${users.length} registered employee${users.length === 1 ? '' : 's'} removed`,
+    })
   }
 
   async updateUserRoleManager({ params, request, response, auth }: HttpContext) {
