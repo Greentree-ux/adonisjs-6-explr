@@ -1868,6 +1868,8 @@ potential customers for feedback on features and look and feel, while Phase 7 co
      `error` event), and that a failed worker start was never retried. Both fixed in the commit
      "keep the app up when the reminder worker loses the database"; drilled against a
      throwaway Postgres stopped and started under the running app. Tests 26/26.
+   - **Owner's decision (2027-01-01):** no reviewer-specific changes to the site; reviewers are
+     invited as ordinary employees, and feedback comes by email and phone.
 4. **Stage 4 — invite reviewers** from the org-admin account. Decide reviewers' role first:
    org admin sees everything; a regular user is limited by Tata Power's `same_location`
    policy (Chemical - Trombay sits at a different location from GIS/DNM — confirm what a
@@ -1903,15 +1905,13 @@ potential customers for feedback on features and look and feel, while Phase 7 co
   `learning_period_reset_requests` where the user was first approver. Needs a decision
   (refuse with a clear message, or delete plans too) and a fix. Deleted users' `emp_data`
   rows are left behind (they stay on the login allow-list without a login).
-- ⚠️ **Security headers missing on `/` (found at go-live).** Shield is a *router* middleware,
-  but `/` (index.html, the login screen) is served by the static middleware before routing,
-  so it has no HSTS, `X-Frame-Options` or `nosniff` — the login page can be framed
-  (clickjacking). Routed responses (`/login`, `/api/*` 404, etc.) do have them; the
-  `/api/auth/me` 401 does not. Simplest fix: set the three headers in the `Caddyfile`.
+- ✅ 2027-01-01: security headers now set in the `Caddyfile` for every response, including `/`
+  (the static middleware serves it before Shield runs). After a `Caddyfile` change run
+  `docker compose up -d --force-recreate caddy`: the admin API is off, so reload is not
+  possible, and the single-file mount keeps the old file after a `git pull`.
 - `scripts/migrate.sh` writes its dumps `664`; the server's `~/fcm/backups` is `700`, so they
   are not exposed, but the script should `umask 077`.
-- Browser tab title is Angular's default **"Web"** (`web/src/index.html`) — reviewers will
-  see it; set a real product name before inviting them.
+- ✅ 2027-01-01: browser tab title set to "Evolve Lift".
 - Earlier follow-ups still open: unattended-upgrades never auto-reboots (decide before
   cutover); tighten DMARC for `evolve-lift.com` from `p=none` to `p=quarantine` once reports
   pass; raise the DNS TTL from 60; sequence fixes for `fn_cats` / `ks_cats` / `wlevels`;
