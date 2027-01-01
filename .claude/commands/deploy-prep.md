@@ -1854,6 +1854,14 @@ potential customers for feedback on features and look and feel, while Phase 7 co
      owner has asked for their location and access details. Not verified yet. On reply, confirm
      how long they are kept, that they are off this server, and how a restore works; then do
      the restore drill. Until then the only backups we control are on the server itself.
+   - **T7.3, 2027-01-01:** `/api/health` (`9bd78c2`) answers 200 only when the database does,
+     503 otherwise; the owner's UptimeRobot monitor checks it every 5 minutes and shows Up.
+     Owner rebooted the server: all three containers came back by themselves, about 35 s
+     offline, pending system updates applied. ⏳ Alert email not yet confirmed received.
+   - The reboot exposed that a dropped DB connection crashed the whole app (unhandled pg-boss
+     `error` event), and that a failed worker start was never retried. Both fixed in the commit
+     "keep the app up when the reminder worker loses the database"; drilled against a
+     throwaway Postgres stopped and started under the running app. Tests 26/26.
 4. **Stage 4 — invite reviewers** from the org-admin account. Decide reviewers' role first:
    org admin sees everything; a regular user is limited by Tata Power's `same_location`
    policy (Chemical - Trombay sits at a different location from GIS/DNM — confirm what a
