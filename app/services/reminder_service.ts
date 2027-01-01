@@ -46,7 +46,12 @@ export default class ReminderService {
   private static readonly applicationName = 'adonisjs-6-explr-reminder-worker'
   private static boss: PgBoss | null = null
   private static starting: Promise<void> | null = null
-  private static disabledReason: string | null = null
+  private static lastStartError: string | null = null
+  private static retryTimer: NodeJS.Timeout | null = null
+  private static firstRetryDelayMs = 5_000
+  private static readonly maxRetryDelayMs = 60_000
+  private static retryDelayMs = this.firstRetryDelayMs
+  private static stopping = false
 
   private static log(level: 'info' | 'warn', message: string): void {
     const logMethod = logger?.[level]
@@ -64,15 +69,12 @@ export default class ReminderService {
     console.info(message)
   }
 
-  static get isAvailable(): boolean {
-    return this.disabledReason === null
-  }
-
+  /**
+   * Start the worker, or do nothing if it is already running. A failed start
+   * never throws: it is logged and retried in the background, because the
+   * usual cause is a database that is still coming up after a server restart.
+   */
   static async start(): Promise<void> {
-    if (this.disabledReason) {
-      return
-    }
-
     if (this.boss) {
       return
     }
@@ -82,6 +84,7 @@ export default class ReminderService {
       return
     }
 
+    this.clearRetry()
     this.starting = (async () => {
       const boss = new PgBoss({
         connectionString: this.getConnectionString(),
@@ -91,6 +94,13 @@ export default class ReminderService {
         migrate: true,
         createSchema: true,
         schedule: false,
+      })
+
+      // Without a listener, Node turns any dropped database connection into an
+      // uncaught exception that takes the whole web app down. pg-boss reconnects
+      // by itself, so logging is enough.
+      boss.on('error', (error) => {
+        this.log('warn', `[ReminderService] pg-boss error: ${this.describeError(error)}`)
       })
 
       try {
@@ -107,16 +117,20 @@ export default class ReminderService {
         })
 
         this.boss = boss
+        this.lastStartError = null
+        this.retryDelayMs = this.firstRetryDelayMs
         this.log('info', '[ReminderService] pg-boss worker started')
       } catch (error) {
-        this.disabledReason = this.describeStartupError(error)
-        this.log('warn', `[ReminderService] pg-boss disabled: ${this.disabledReason}`)
+        this.lastStartError = this.describeError(error)
+        this.log('warn', `[ReminderService] pg-boss failed to start: ${this.lastStartError}`)
 
         try {
           await boss.stop()
         } catch {
           // Ignore shutdown errors when start failed.
         }
+
+        this.scheduleRetry()
       }
     })()
 
@@ -128,14 +142,45 @@ export default class ReminderService {
   }
 
   static async stop(): Promise<void> {
-    if (!this.boss) {
+    this.stopping = true
+
+    try {
+      this.clearRetry()
+      await this.starting
+
+      if (!this.boss) {
+        return
+      }
+
+      const boss = this.boss
+      this.boss = null
+      await boss.stop()
+      this.log('info', '[ReminderService] pg-boss worker stopped')
+    } finally {
+      this.stopping = false
+    }
+  }
+
+  private static scheduleRetry(): void {
+    if (this.stopping) {
       return
     }
 
-    const boss = this.boss
-    this.boss = null
-    await boss.stop()
-    this.log('info', '[ReminderService] pg-boss worker stopped')
+    const delay = this.retryDelayMs
+    this.retryDelayMs = Math.min(delay * 2, this.maxRetryDelayMs)
+    this.log('info', `[ReminderService] retrying in ${delay / 1000}s`)
+    this.retryTimer = setTimeout(() => {
+      this.retryTimer = null
+      void this.start()
+    }, delay)
+    this.retryTimer.unref()
+  }
+
+  private static clearRetry(): void {
+    if (this.retryTimer) {
+      clearTimeout(this.retryTimer)
+      this.retryTimer = null
+    }
   }
 
   /**
@@ -337,17 +382,9 @@ export default class ReminderService {
     await this.start()
 
     if (!this.boss) {
-      if (this.disabledReason) {
-        this.log(
-          'warn',
-          `[ReminderService] reminder ${reminder.id} was saved but not queued because pg-boss is disabled: ${this.disabledReason}`
-        )
-        return
-      }
-
       this.log(
         'warn',
-        `[ReminderService] reminder ${reminder.id} was saved but pg-boss is not available`
+        `[ReminderService] reminder ${reminder.id} was saved but not queued because pg-boss is not running: ${this.lastStartError}`
       )
       return
     }
@@ -521,11 +558,11 @@ export default class ReminderService {
     }
   }
 
-  private static describeStartupError(error: unknown): string {
+  private static describeError(error: unknown): string {
     if (error instanceof Error && error.message) {
       return error.message
     }
 
-    return 'unknown pg-boss startup error'
+    return 'unknown pg-boss error'
   }
 }
