@@ -1766,7 +1766,8 @@ substantial manual work and exists in exactly one place.
   database and confirm the view counts. An unrehearsed backup is a hypothesis.
   *Done when:* a restore drill has succeeded end to end at least once.
 
-- [ ] **T7.3 — Set up logs, restarts and a health endpoint.** Docker restart policy
+- [x] **T7.3 — Set up logs, restarts and a health endpoint.** ✅ 2027-01-01 (details under
+  Reviewer launch; recovery proven by a full server reboot, not by killing the container). Docker restart policy
   `unless-stopped`, log rotation so `LOG_LEVEL=info` cannot fill the disk, and an uptime check
   against a route that touches the database.
   *Done when:* killing the app container brings it back, and an outage reaches you.
@@ -1861,9 +1862,8 @@ potential customers for feedback on features and look and feel, while Phase 7 co
    - **T7.3, 2027-01-01:** `/api/health` (`9bd78c2`) answers 200 only when the database does,
      503 otherwise; the owner's UptimeRobot monitor checks it every 5 minutes and shows Up.
      Owner rebooted the server: all three containers came back by themselves, about 35 s
-     offline, pending system updates applied. ⚠️ The owner's UptimeRobot
-     test alert did **not** reach the inbox (2027-01-01): unresolved, so outages are not
-     yet reliably reported.
+     offline, pending system updates applied. ✅ An UptimeRobot
+     alert from a deliberately failing test monitor reached the owner's inbox (2027-01-01).
    - The reboot exposed that a dropped DB connection crashed the whole app (unhandled pg-boss
      `error` event), and that a failed worker start was never retried. Both fixed in the commit
      "keep the app up when the reminder worker loses the database"; drilled against a
