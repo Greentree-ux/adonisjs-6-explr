@@ -31,6 +31,17 @@
 {$CADDY_SITE_ADDRESS:localhost} {
 	encode zstd gzip
 
+	# The app's Shield middleware sets these on routed responses only; "/"
+	# (the login screen) and other static files are served before it runs, so
+	# without this block another site could frame the login page. The ">"
+	# applies them after the app has answered, replacing its copies rather than
+	# adding duplicates. Keep the values the same as config/shield.ts.
+	header {
+		>Strict-Transport-Security "max-age=15552000"
+		>X-Frame-Options "DENY"
+		>X-Content-Type-Options "nosniff"
+	}
+
 	# "app" is the Compose service name, resolved on the internal network.
 	# Caddy sets X-Forwarded-For, X-Forwarded-Proto and X-Forwarded-Host on its
 	# own; the application reads them only from peers listed in TRUST_PROXY,
