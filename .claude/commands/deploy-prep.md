@@ -1850,6 +1850,10 @@ potential customers for feedback on features and look and feel, while Phase 7 co
 3. **Stage 3 — before inviting anyone:** T7.2 nightly off-host backups + one restore drill
    (owner to choose where backups are stored), T7.3 uptime monitor + restart check, T7.4
    version-tagged images and rollback page.
+   - ⏸️ **T7.2 on hold (owner, 2027-01-01):** the hosting provider says it takes daily backups;
+     owner has asked for their location and access details. Not verified yet. On reply, confirm
+     how long they are kept, that they are off this server, and how a restore works; then do
+     the restore drill. Until then the only backups we control are on the server itself.
 4. **Stage 4 — invite reviewers** from the org-admin account. Decide reviewers' role first:
    org admin sees everything; a regular user is limited by Tata Power's `same_location`
    policy (Chemical - Trombay sits at a different location from GIS/DNM — confirm what a
