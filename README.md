@@ -182,8 +182,8 @@ of 34 and destroyed all 3 materialized views. Those views are the application's
 read path, so the symptom is an API quietly returning empty results rather than
 an error.
 
-To undo a deployment: restore the dump the script took and redeploy the
-previous image tag.
+To undo a deployment, follow [Going back to an earlier
+version](#going-back-to-an-earlier-version).
 
 If you ever genuinely need `migration:rollback`, take a fresh dump first and
 pass an explicit `--batch` or `--step`. `migration:fresh`, `migration:reset`
@@ -320,6 +320,173 @@ tokens all derive from it, so a shared key lets anyone holding the dev key forge
 a production session.
 
 ## Deployment
+
+### Updating the live site
+
+On the server (`ssh fcm`). Save the running version under its own name first:
+that saved copy is what makes going back possible.
+
+```bash
+cd ~/fcm
+docker tag fcm-app:local fcm-app:prev-$(git rev-parse --short HEAD)
+git pull --ff-only
+docker compose build app
+./scripts/migrate.sh            # only if the update adds files in database/migrations
+docker compose up -d app
+```
+
+`prev-<commit>` holds the version built from that commit. This relies on the
+checkout matching what is running, so never pull without also building.
+
+### Going back to an earlier version
+
+Use this when an update breaks the live site. Run everything on the server:
+
+```bash
+ssh fcm
+cd ~/fcm
+```
+
+**Which part do you need?**
+
+| Problem | Do |
+|---|---|
+| The site misbehaves after an update that did not change the database | Part A |
+| Data was lost or damaged, but the app itself is fine | Part B |
+| The update ran `scripts/migrate.sh` and applied migrations | Part B, steps 1-3, then Part A, then Part B, step 5 |
+
+Part A loses no data. Part B **loses everything entered since the backup was
+taken**, so try Part A first if you are unsure.
+
+#### Part A: go back to the previous version of the app
+
+Takes under a minute; the site is offline for a few seconds.
+
+1. List the saved versions, newest first, and pick one:
+
+   ```bash
+   docker image ls fcm-app
+   ```
+
+   > Never rebuild or run a version from before commit `9473d5a`. Those predate
+   > invitation-only accounts, so anyone on the internet could create an
+   > account, including an administrator. The saved copies were deleted.
+
+2. Keep the current version, so that this can be undone:
+
+   ```bash
+   docker tag fcm-app:local fcm-app:undo-rollback
+   ```
+
+3. Switch, replacing `prev-XXXXXXX` with the one you picked:
+
+   ```bash
+   docker tag fcm-app:prev-XXXXXXX fcm-app:local
+   docker compose up -d --no-build app
+   ```
+
+4. [Check the site](#check-the-site).
+
+To undo it:
+
+```bash
+docker tag fcm-app:undo-rollback fcm-app:local
+docker compose up -d --no-build app
+```
+
+`prev-9edba84` and `prev-9473d5a` have no `/api/health`, so the uptime monitor
+reports the site as down while they run, even though it works.
+
+The code in `~/fcm` stays at the newer commit. The next update brings the
+faulty version back unless it has been fixed, so fix it before updating.
+
+#### Part B: restore the database from a backup
+
+The site is offline throughout, usually for a minute or two. The current
+database is set aside, not deleted.
+
+1. List the backups and pick one. The name contains the date and time, in the
+   server's clock:
+
+   ```bash
+   ls -l backups/
+   ```
+
+2. Stop the app and set the current database aside:
+
+   ```bash
+   docker compose stop app
+   docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 \
+     -c "ALTER DATABASE \"$POSTGRES_DB\" RENAME TO before_restore" \
+     -c "CREATE DATABASE \"$POSTGRES_DB\" OWNER \"$APP_DB_USER\""'
+   ```
+
+   If it says `before_restore` already exists, one is left from an earlier
+   restore. Stop and decide whether it is still needed; see the last step.
+
+3. Load the backup, replacing `FILE.dump`. It should print nothing:
+
+   ```bash
+   docker compose exec -T db sh -c 'pg_restore -U "$APP_DB_USER" -d "$POSTGRES_DB" \
+     --no-owner --no-privileges --exit-on-error' < backups/FILE.dump
+   ```
+
+4. If the backup is older than the app's latest migration, and you are keeping
+   the current app version, bring the database up to date:
+
+   ```bash
+   ./scripts/migrate.sh
+   ```
+
+5. Start the app and [check the site](#check-the-site):
+
+   ```bash
+   docker compose up -d --no-build app
+   ```
+
+A backup also brings back accounts deleted after it was taken, and old
+passwords. Review the user lists after restoring.
+
+To undo the restore:
+
+```bash
+docker compose stop app
+docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d postgres -v ON_ERROR_STOP=1 \
+  -c "ALTER DATABASE \"$POSTGRES_DB\" RENAME TO failed_restore" \
+  -c "ALTER DATABASE before_restore RENAME TO \"$POSTGRES_DB\""'
+docker compose up -d --no-build app
+```
+
+Once you are sure the restored site is right, delete the set-aside database.
+**This cannot be undone:**
+
+```bash
+docker compose exec -T db sh -c 'psql -U "$POSTGRES_USER" -d postgres -c "DROP DATABASE before_restore"'
+```
+
+#### Check the site
+
+1. `docker compose ps` shows `app`, `db` and `caddy` as **Up**, with `app` and
+   `db` **(healthy)**. Allow about 30 seconds.
+2. https://evolve-lift.com/login opens and you can sign in.
+3. https://evolve-lift.com/api/health shows `{"status":"ok"}`.
+
+If the app is not healthy, read its log: `docker compose logs --tail 50 app`.
+
+#### Taking a backup by hand
+
+Do this before any risky change to live data:
+
+```bash
+(umask 077; docker compose exec -T db sh -c 'pg_dump -U "$APP_DB_USER" -d "$POSTGRES_DB" -Fc' \
+  > backups/fcm-manual-$(date +%Y%m%d-%H%M%S).dump)
+ls -l backups/ | tail -3
+```
+
+Both parts, and their undo steps, were rehearsed on 2027-01-01 against a local
+copy of the stack with real data.
+
+### Readiness checklist
 
 Deployment readiness is tracked as a checklist in
 `.claude/commands/deploy-prep.md` — run `/deploy-prep`.

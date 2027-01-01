@@ -1771,7 +1771,11 @@ substantial manual work and exists in exactly one place.
   against a route that touches the database.
   *Done when:* killing the app container brings it back, and an outage reaches you.
 
-- [ ] **T7.4 — Write down the rollback.** Tag every image with a version rather than relying on
+- [x] **T7.4 — Write down the rollback.** ✅ 2027-01-01: README "Going back to an earlier
+  version". Version switch and database restore, each with its undo, rehearsed on an isolated
+  local stack (row counts matched, nothing owned by another role). Saved live images are
+  `fcm-app:prev-<commit>`. The three from before `9473d5a` (open sign-up) were deleted from
+  the server at the owner's request; `prev-9473d5a`, `prev-9edba84`, `prev-9bd78c2` remain. Original task: Tag every image with a version rather than relying on
   `latest`, so rollback is redeploying the previous tag plus, if a migration ran, restoring the
   pre-upgrade dump. One page in the README.
   *Done when:* the procedure is written and the previous tag is known to still exist.
@@ -1857,7 +1861,9 @@ potential customers for feedback on features and look and feel, while Phase 7 co
    - **T7.3, 2027-01-01:** `/api/health` (`9bd78c2`) answers 200 only when the database does,
      503 otherwise; the owner's UptimeRobot monitor checks it every 5 minutes and shows Up.
      Owner rebooted the server: all three containers came back by themselves, about 35 s
-     offline, pending system updates applied. ⏳ Alert email not yet confirmed received.
+     offline, pending system updates applied. ⚠️ The owner's UptimeRobot
+     test alert did **not** reach the inbox (2027-01-01): unresolved, so outages are not
+     yet reliably reported.
    - The reboot exposed that a dropped DB connection crashed the whole app (unhandled pg-boss
      `error` event), and that a failed worker start was never retried. Both fixed in the commit
      "keep the app up when the reminder worker loses the database"; drilled against a
