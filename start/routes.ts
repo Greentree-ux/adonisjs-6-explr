@@ -19,6 +19,10 @@ const SysAdminController = () => import('#controllers/sys_admin_controller')
 const OrgAdminController = () => import('#controllers/org_admin_controller')
 const AssessmentController = () => import('#controllers/assessment_controller')
 const DevelopmentPlannerController = () => import('#controllers/development_planner_controller')
+const HealthController = () => import('#controllers/health_controller')
+
+// Status address for the uptime monitor (public)
+router.get('/api/health', [HealthController, 'show']).as('api.health')
 
 // Auth routes (public)
 router
